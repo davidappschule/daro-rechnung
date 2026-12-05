@@ -386,7 +386,7 @@ function vLogin() {
       '<button class="btn" style="width:100%;margin-top:12px" data-act="login" data-busy>' + (ST.hasPw ? "Anmelden" : "Festlegen und anmelden") + "</button>" +
       '<button class="navbtn small" style="margin-top:16px" data-act="clearurl">Andere Web-App-Adresse</button>';
   }
-  return h + "</div>";
+  return h + '<div style="margin-top:28px;font-size:13px;color:var(--ink2)"><a href="https://darovt.de/impressum.html" style="color:inherit">Impressum</a> · <a href="https://darovt.de/datenschutz.html" style="color:inherit">Datenschutz</a></div>' + "</div>";
 }
 
 /* ---------- Belege ---------- */
@@ -597,7 +597,8 @@ function vEinst() {
     '<div class="sect"><div class="group"><a class="cell link" href="' + SHEET_URL + '" target="_blank" rel="noopener">Google Tabelle öffnen</a>' +
     (s.ordnerId ? '<a class="cell link" href="https://drive.google.com/drive/folders/' + esc(s.ordnerId) + '" target="_blank" rel="noopener">Ordner mit allen PDFs</a>' : "") +
     '<a class="cell link" href="' + INVENTAR_URL + '">Zum Inventar</a><button class="cell link danger" data-act="logout">Abmelden</button></div></div>' +
-    '<div class="hint" style="padding-bottom:30px">Belege 8 Jahre aufbewahren (ab Ende des Jahres, in dem sie erstellt wurden). Die PDFs liegen in deinem Google Drive.</div>';
+    '<div class="hint" style="padding-bottom:30px">Belege 8 Jahre aufbewahren (ab Ende des Jahres, in dem sie erstellt wurden). Die PDFs liegen in deinem Google Drive.</div>' +
+    '<div class="hint" style="padding-bottom:30px"><a href="https://darovt.de/impressum.html" style="color:inherit">Impressum</a> · <a href="https://darovt.de/datenschutz.html" style="color:inherit">Datenschutz</a></div>';
   return h;
 }
 
