@@ -218,12 +218,21 @@ a.btn,a.cell{text-decoration:none}
 .btn.sec.busy::after{border-color:var(--accent) var(--accent) transparent transparent}
 .cell.busy{opacity:.5}
 @keyframes sp{to{transform:rotate(360deg)}}
+.doc-pages{padding:12px 14px 4px;display:grid;gap:12px}
+.doc-pages svg{border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.18),0 6px 18px rgba(0,0,0,.08)}
+.sheet.wide{max-width:820px}
+.actions{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px 16px 0}
+.actions .act{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 4px;border-radius:12px;background:var(--surface);color:var(--accent);font-size:13px;font-weight:600;text-decoration:none}
+.actions .act svg{width:22px;height:22px}
+.actions .act:disabled{opacity:.45}
+.mhead{padding:14px 18px 4px;font-size:13px;font-weight:600;color:var(--ink2);text-transform:uppercase;letter-spacing:.04em;display:flex;justify-content:space-between}
+.field.bad{border-color:var(--bad)}
 .info{margin:12px 16px 0;padding:10px 14px;border-radius:var(--r);background:var(--accent-bg);color:var(--accent);font-size:14px}
 </style>
 </head>
 <body>
 <div class="app">
-  <nav class="side" aria-label="Bereiche"><div class="brand">DaRo VT · Rechnungen</div><div id="side"></div></nav>
+  <nav class="side" aria-label="Bereiche"><div class="brand">Da<span style="color:#c48a1e">Ro</span> VT · Rechnungen</div><div id="side"></div></nav>
   <main class="main"><div class="pane full" id="pane"></div></main>
 </div>
 <nav class="tabbar" id="tabbar" aria-label="Bereiche"></nav>
@@ -257,7 +266,12 @@ function today() { var d = new Date(), p = function (n) { return ("0" + n).slice
 function de(iso) { if (!iso) return ""; var p = String(iso).split("-"); return p.length === 3 ? p[2] + "." + p[1] + "." + p[0] : iso; }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 function set() { return (ST.data && ST.data.settings) || {}; }
-function platzhalter() { var s = set(); return !s.steuernr || (ST.data && String(s.steuernr) === ST.data.platzhalter); }
+function platzhalter() {
+  var s = set();
+  if (ST.data && typeof ST.data.steuernrOk === "boolean") return !ST.data.steuernrOk;
+  return !steuernrForm(s.steuernr);
+}
+function steuernrForm(v) { v = String(v || "").trim(); return /^\d{2,3}\/\d{3,4}\/\d{4,5}$/.test(v) || /^\d{13}$/.test(v); }
 function toast(t) { var el = document.getElementById("toast"); el.innerHTML = '<div class="toast">' + esc(t) + "</div>"; clearTimeout(toast.t); toast.t = setTimeout(function () { el.innerHTML = ""; }, 2600); }
 function neuerEntwurf() { return { art: "Veranstaltung", kunde: "", strasse: "", ort: "", kontakt: "", von: "", bis: "", paket: "", stunden: "", km: "", extras: [], frei: [], rabattArt: "%", rabatt: "", notiz: "", bezug: "", fest: null, uid: uid() }; }
 function saveDraft() { ls("draft", D); }
@@ -269,14 +283,21 @@ var IC = {
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>',
   chev: '<svg class="chev" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l6 6-6 6"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 7l10 10M17 7 7 17"/></svg>',
-  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>'
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>',
+  eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M5 12v8h14v-8"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg>'
 };
 var TABS = [["belege", "Belege", IC.doc], ["neu", "Neu", IC.plus], ["preise", "Preise", IC.tag], ["einst", "Einstellungen", IC.gear]];
 
 /* ---------- Server ---------- */
 function api(body) {
   return fetch(ST.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) })
-    .then(function (r) { return r.json(); })
+    .catch(function () { throw new Error(navigator.onLine ? "Server nicht erreichbar. Bitte gleich nochmal versuchen." : "Keine Internetverbindung"); })
+    .then(function (r) { return r.text(); })
+    .then(function (t) {
+      try { return JSON.parse(t); } catch (e) { throw new Error("Der Server hat nicht richtig geantwortet. Ist die Web-App für \"Jeder\" freigegeben?"); }
+    })
     .then(function (d) {
       if (d && d.error === "login") { ST.token = null; ls("token", null); render(); throw new Error("Bitte neu anmelden"); }
       if (d && d.error) throw new Error(d.error);
@@ -301,6 +322,80 @@ function aktion(body, msg) {
     ST.busy = false; setData(d.data || d); if (msg) toast(msg); return d;
   }).catch(function (e) { ST.busy = false; renderBusy(); if (e.message !== "busy") toast(e.message); throw e; });
 }
+/* ---------- PDF ---------- */
+/* jsPDF und das Beleg-Layout werden erst geladen, wenn sie gebraucht werden. */
+var pdfLib = null;
+function pdfBereit() {
+  if (pdfLib) return pdfLib;
+  function lade(src) {
+    return new Promise(function (ok, nein) {
+      var s = document.createElement("script"); s.src = src; s.onload = ok;
+      s.onerror = function () { nein(new Error("PDF-Werkzeug konnte nicht geladen werden")); }; document.head.appendChild(s);
+    });
+  }
+  pdfLib = lade("jspdf.min.js?v=421").then(function () { return lade("beleg.js?v=3"); }).catch(function (e) { pdfLib = null; throw e; });
+  return pdfLib;
+}
+/* Ältere Belege haben noch keinen Schnappschuss der Absenderdaten */
+function mitSet(b) {
+  var d = Object.assign({}, b.d || {});
+  if (!d.set || !d.set.name) d.set = set();
+  return Object.assign({}, b, { d: d });
+}
+function pdfBlob(b) {
+  return pdfBereit().then(function () {
+    var r = BelegPDF.pdf(mitSet(b));
+    return { blob: r.doc.output("blob"), name: r.name };
+  });
+}
+function blobB64(blob) {
+  return new Promise(function (ok, nein) {
+    var fr = new FileReader();
+    fr.onload = function () { ok(String(fr.result).split(",")[1]); };
+    fr.onerror = function () { nein(new Error("PDF konnte nicht gelesen werden")); };
+    fr.readAsDataURL(blob);
+  });
+}
+/* PDF bauen und im Drive-Ordner ablegen. Fehler sind nicht schlimm: der Beleg ist gespeichert, das PDF kann später nachgeholt werden. */
+function pdfAblegen(b) {
+  return pdfBlob(b).then(function (p) { return blobB64(p.blob); })
+    .then(function (b64) { return api({ token: ST.token, pdf: { nr: b.nr, b64: b64 } }); })
+    .then(function (r) { setData(r.data); return r.pdf; });
+}
+function vVorschau(b, titel, vorschau) {
+  return '<div class="nav" style="position:sticky;top:0;z-index:2"><div class="navrow"><button class="navbtn" data-act="' + (vorschau ? "close" : "zurueck") + '" data-nr="' + esc(b.nr || "") + '">' + (vorschau ? "Schließen" : "Zurück") + "</button><b>" + esc(titel) +
+    '</b><span style="width:70px"></span></div></div><div class="doc-pages" id="pages"><div class="empty">PDF wird vorbereitet …</div></div>' +
+    (vorschau ? '<div class="hint" style="padding-bottom:16px">So sieht der Beleg aus. Die Nummer wird beim Erstellen vergeben.</div>' : "");
+}
+function zeigeVorschau(b, titel, vorschau) {
+  ST.layer = "vorschau"; openLayer(vVorschau(b, titel, vorschau));
+  document.querySelector(".sheet").classList.add("wide");
+  pdfBereit().then(function () {
+    var el = document.getElementById("pages");
+    if (el) el.innerHTML = BelegPDF.svg(mitSet(b), { vorschau: vorschau }).join("");
+  }).catch(function (e) { var el = document.getElementById("pages"); if (el) el.innerHTML = '<div class="warn">' + esc(e.message) + "</div>"; });
+}
+function teilen(b, nurLaden) {
+  // Teilen muss direkt im Tipp passieren (iPhone), darum wird das PDF ohne Wartezeit gebaut, wenn die Werkzeuge schon geladen sind
+  if (!window.BelegPDF) return pdfBereit().then(function () { toast("Bereit. Bitte nochmal tippen."); });
+  var r = BelegPDF.pdf(mitSet(b)), blob = r.doc.output("blob");
+  var file = typeof File === "function" ? new File([blob], r.name, { type: "application/pdf" }) : null;
+  if (!nurLaden && file && navigator.canShare && navigator.canShare({ files: [file] })) {
+    return navigator.share({ files: [file], title: r.name.replace(/\.pdf$/, "") }).catch(function (e) {
+      if (e && e.name === "AbortError") return;
+      herunterladen(blob, r.name); toast("Teilen hat nicht geklappt. PDF wurde heruntergeladen.");
+    });
+  }
+  herunterladen(blob, r.name);
+  if (!nurLaden) toast("Teilen geht hier nicht. PDF wurde heruntergeladen.");
+  return Promise.resolve();
+}
+function herunterladen(blob, name) {
+  var url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+}
+
 function renderBusy() { document.querySelectorAll("[data-busy]").forEach(function (b) { b.disabled = ST.busy || b.hasAttribute("data-lock"); b.classList.toggle("busy", ST.busy && b === ST.clicked); }); }
 
 /* ---------- Berechnung ---------- */
@@ -375,7 +470,7 @@ function warnSteuer() { return platzhalter() ? '<div class="warn">Steuernummer f
 /* ---------- Login ---------- */
 function vLogin() {
   var h = '<div class="empty" style="padding-top:14vh;max-width:420px;margin:0 auto;text-align:left">' +
-    '<div style="font-size:28px;font-weight:700;color:var(--ink);margin-bottom:6px">Da<span style="color:#b8922e">Ro</span> VT Rechnungen</div>' +
+    '<div style="font-size:28px;font-weight:700;color:var(--ink);margin-bottom:6px">Da<span style="color:#c48a1e">Ro</span> VT Rechnungen</div>' +
     '<div class="small" style="margin-bottom:22px">Angebote und Rechnungen</div>';
   if (!ST.url) {
     h += '<div class="lbl">Adresse der Web-App (aus Apps Script)<input class="field" id="url" placeholder="https://script.google.com/macros/s/…/exec"></div>' +
@@ -397,7 +492,8 @@ function vBelege() {
   var offenA = B.filter(function (b) { return b.typ === "Angebot" && b.status === "offen"; });
   var pct = Math.min(100, umsatz / 25000 * 100);
   var F = { alle: function () { return true; }, an: function (b) { return b.typ === "Angebot"; }, re: function (b) { return b.typ !== "Angebot"; }, offen: function (b) { return b.status === "offen"; } };
-  var liste = B.filter(F[ST.filter]);
+  var q = ST.bq ? ST.bq.toLowerCase() : "";
+  var liste = B.filter(F[ST.filter]).filter(function (b) { return !q || (b.kunde + " " + b.nr + " " + b.anschrift + " " + de(b.von)).toLowerCase().indexOf(q) >= 0; });
   var chips = [["alle", "Alle"], ["an", "Angebote"], ["re", "Rechnungen"], ["offen", "Offen"]].map(function (c) {
     return '<button class="chip" data-act="filter" data-f="' + c[0] + '" aria-pressed="' + (ST.filter === c[0]) + '">' + c[1] + '<span class="n">' + B.filter(F[c[0]]).length + "</span></button>";
   }).join("");
@@ -407,13 +503,27 @@ function vBelege() {
     '<div class="minibar"><span style="width:' + pct + '%"></span></div><div class="small" style="margin-top:4px">Kleinunternehmergrenze 25.000 € (Vorjahr), 100.000 € (laufendes Jahr)</div></div>' +
     '<div class="stat"><div class="k">Offene Rechnungen</div><div class="v">' + offen.length + '</div><div class="small money">' + eur(offen.reduce(function (s, b) { return s + b.betrag; }, 0)) + "</div></div>" +
     '<div class="stat"><div class="k">Offene Angebote</div><div class="v">' + offenA.length + "</div></div></div>" +
-    '<div class="nav" style="position:static;padding-top:6px"><div class="chips">' + chips + "</div></div>";
-  if (!liste.length) return h + '<div class="empty">Noch keine Belege.<br><button class="btn" style="margin-top:14px" data-tab="neu">Ersten Beleg erstellen</button></div>';
-  return h + '<div class="sect" style="margin-top:6px"><div class="group">' + liste.map(function (b) {
-    return '<button class="cell" data-act="beleg" data-nr="' + esc(b.nr) + '"><span class="body"><div class="t">' + esc(b.kunde) + "</div>" +
-      '<div class="s"><span class="idtag">' + esc(b.nr) + "</span><span>" + de(b.von) + "</span>" + '<span class="tag st-' + esc(b.status) + '">' + esc(b.status) + "</span></div></span>" +
-      '<span class="end money">' + eur(b.betrag) + IC.chev + "</span></button>";
-  }).join("") + "</div></div>";
+    '<div class="nav" style="position:static;padding-top:6px">' + (B.length > 5 ? '<div class="search" style="margin-top:6px">' + IC.search + '<input id="bq" type="search" placeholder="Kunde oder Nummer suchen" value="' + esc(ST.bq || "") + '"></div>' : "") +
+    '<div class="chips">' + chips + "</div></div>";
+  if (!B.length) return h + '<div class="empty">Noch keine Belege.<br><button class="btn" style="margin-top:14px" data-tab="neu">Ersten Beleg erstellen</button></div>';
+  if (!liste.length) return h + '<div class="empty">Nichts gefunden.</div>';
+  var MON = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+  var gruppen = [], g = null;
+  liste.forEach(function (b) {
+    var k = b.datum.slice(0, 7);
+    if (!g || g.k !== k) { g = { k: k, b: [] }; gruppen.push(g); }
+    g.b.push(b);
+  });
+  return h + gruppen.map(function (gr) {
+    var p = gr.k.split("-");
+    return '<div class="mhead"><span>' + (MON[Number(p[1]) - 1] || "") + " " + p[0] + "</span></div>" +
+      '<div class="sect" style="margin-top:0"><div class="group">' + gr.b.map(function (b) {
+        return '<button class="cell" data-act="beleg" data-nr="' + esc(b.nr) + '"><span class="body"><div class="t">' + esc(b.kunde) + "</div>" +
+          '<div class="s"><span class="idtag">' + esc(b.nr) + "</span><span>" + de(b.von) + "</span>" + '<span class="tag st-' + esc(b.status) + '">' + esc(b.status) + "</span>" +
+          (ST.data.echt && b.d && b.d.test ? '<span class="tag">Test</span>' : "") + "</div></span>" +
+          '<span class="end money">' + eur(b.betrag) + IC.chev + "</span></button>";
+      }).join("") + "</div></div>";
+  }).join("");
 }
 
 function vBeleg(nr) {
@@ -422,12 +532,16 @@ function vBeleg(nr) {
   var titel = b.typ === "Storno" ? "Stornorechnung" : b.typ;
   var kv = function (k, v) { return '<div class="kv"><span class="k">' + k + '</span><span class="v">' + v + "</span></div>"; };
   var h = '<div class="nav" style="position:sticky;top:0"><div class="navrow"><button class="navbtn" data-act="close">Schließen</button><b>' + esc(b.nr) + '</b><span style="width:70px"></span></div></div>' +
-    '<div class="hero"><div class="num">' + titel + "</div><h1>" + esc(b.kunde) + '</h1><div class="s"><span class="tag st-' + esc(b.status) + '">' + esc(b.status) + "</span><span>" + b.art + "</span></div></div>" +
+    '<div class="hero"><div class="num">' + titel + "</div><h1>" + esc(b.kunde) + '</h1><div class="s"><span class="tag st-' + esc(b.status) + '">' + esc(b.status) + "</span><span>" + esc(b.art) + "</span>" + (b.d && b.d.test ? '<span class="tag">Test</span>' : "") + "</div></div>" +
+    '<div class="actions"><button class="act" data-act="ansehen" data-nr="' + esc(b.nr) + '">' + IC.eye + "Ansehen</button>" +
+    '<button class="act" data-act="teilen" data-nr="' + esc(b.nr) + '">' + IC.share + "Teilen</button>" +
+    '<button class="act" data-act="laden" data-nr="' + esc(b.nr) + '">' + IC.down + "Speichern</button></div>" +
     '<div class="sect"><div class="group">' + kv("Datum", de(b.datum)) + kv("Leistung", de(b.von) + (b.bis && b.bis !== b.von ? " bis " + de(b.bis) : "")) +
     (b.anschrift ? kv("Anschrift", esc(b.anschrift).replace(/\n/g, ", ")) : "") + (b.zahlung ? kv("Zahlung", esc(b.zahlung)) : "") +
     (b.bezug ? kv("Bezug", esc(b.bezug)) : "") + (b.d && b.d.kontakt ? kv("Kontakt", esc(b.d.kontakt)) : "") + "</div></div>" +
     '<div class="sect"><div class="group">' + b.pos.map(posZeile).join("") + '<div class="sumrow"><span>Gesamt</span><span class="money">' + eur(b.betrag) + "</span></div></div></div>" +
-    '<div class="sect"><div class="group">' + (b.pdf ? '<a class="cell link" href="' + esc(b.pdf) + '" target="_blank" rel="noopener">PDF öffnen</a>' : "");
+    '<div class="sect"><div class="group">' + (b.pdf ? '<a class="cell link" href="' + esc(b.pdf) + '" target="_blank" rel="noopener">PDF in Google Drive öffnen</a>'
+      : '<button class="cell link" data-act="pdfnach" data-nr="' + esc(b.nr) + '" data-busy>PDF in Google Drive ablegen</button>');
   if (b.typ === "Angebot" && b.status === "offen") h += '<button class="cell link" data-act="an2re" data-nr="' + esc(b.nr) + '">Rechnung daraus erstellen</button>';
   if (b.typ === "Angebot") h += '<button class="cell link" data-act="kopie" data-nr="' + esc(b.nr) + '">Als Vorlage für neues Angebot</button>';
   if (b.typ === "Rechnung" && b.status === "offen") h += '<button class="cell link" data-act="paid" data-nr="' + esc(b.nr) + '">Zahlung erhalten</button>';
@@ -491,6 +605,7 @@ function vNeu() {
     '<input data-f="rabatt" inputmode="decimal" value="' + esc(D.rabatt) + '" placeholder="0"></div></div></div>';
   h += '<div class="sect"><div class="sect-h"><span>Hinweis auf dem Beleg (optional)</span></div><textarea class="field" data-f="notiz" placeholder="z. B. Aufbau ab 16 Uhr, Strom bauseits">' + esc(D.notiz) + "</textarea></div>";
   h += '<div class="sect"><div class="sect-h"><span>Übersicht</span></div><div class="group" id="sum">' + vSumme() + "</div></div>";
+  h += '<div class="sect" style="margin-top:14px"><div class="group"><button class="cell link" data-act="vorschau">' + IC.eye.replace("<svg", '<svg style="width:20px;height:20px"') + " Vorschau ansehen</button></div></div>";
   h += '<div class="btnrow"><button class="btn sec" data-act="mk" data-t="Angebot" data-busy>Angebot erstellen</button><button class="btn" data-act="mk" data-t="Rechnung" data-busy' + (platzhalter() ? " disabled data-lock" : "") + ">Rechnung erstellen</button></div>";
   return h;
 }
@@ -586,7 +701,7 @@ function vEinst() {
       return '<div class="kv"><span class="k">' + f[1] + '</span><input' + (need ? ' class="need"' : "") + ' data-s="' + f[0] + '" value="' + esc(s[f[0]]) + '"></div>';
     }).join("") + "</div></div>";
   });
-  h += '<div class="hint">Steuernummer vom Finanzamt Sankt Augustin, Form 222/xxxx/xxxx. Nicht die 11-stellige Steuer-ID.</div>' +
+  h += '<div class="hint">Steuernummer steht im Brief vom Finanzamt Sankt Augustin, Form 222/1234/5678. Nicht die 11-stellige Steuer-ID.' + (platzhalter() && s.steuernr ? ' <b style="color:var(--bad)">Die eingetragene Nummer hat nicht das richtige Format.</b>' : "") + "</div>" +
     '<div class="btnrow" style="grid-template-columns:1fr"><button class="btn" data-act="ssave" data-busy>Speichern</button></div>' +
     (ST.data.echt
       ? '<div class="sect"><div class="sect-h"><span>Echtbetrieb</span></div><div class="group"><div class="kv"><span class="k">Seit</span><span class="v">' + de(ST.data.echt) + '</span></div></div><div class="hint">Belege können nicht mehr gelöscht werden, nur storniert.</div></div>'
@@ -644,10 +759,31 @@ function erstellen(typ, zahlung) {
   if (typ === "Rechnung" && summe(pos) > 250 && !anschrift()) return toast("Ab 250 € muss die Anschrift drauf");
   var entwurf = JSON.parse(JSON.stringify(D)); delete entwurf.uid;
   aktion({ save: { typ: typ, art: D.art, kunde: D.kunde.trim(), anschrift: anschrift(), kontakt: D.kontakt, von: D.von, bis: D.bis > D.von ? D.bis : "",
-    pos: pos, notiz: D.notiz, zahlung: zahlung || null, bezug: typ === "Rechnung" ? D.bezug : "", uid: D.uid + typ, entwurf: entwurf } }, typ + " erstellt").then(function (r) {
+    pos: pos, notiz: D.notiz, zahlung: zahlung || null, bezug: typ === "Rechnung" ? D.bezug : "", uid: D.uid + typ, entwurf: entwurf } }).then(function (r) {
     D = neuerEntwurf(); saveDraft(); ST.tab = "belege"; closeLayer(); render();
     ST.layer = "beleg"; openLayer(vBeleg(r.nr));
+    nachErstellen(r.beleg || belegNr(r.nr), typ + " " + r.nr + " erstellt");
   }).catch(function () {});
+}
+function belegNr(nr) { return ((ST.data && ST.data.belege) || []).filter(function (x) { return x.nr === nr; })[0]; }
+/* PDF ablegen, danach Detailansicht auffrischen */
+function nachErstellen(b, msg) {
+  toast(msg);
+  if (!b || b.pdf) return;
+  pdfAblegen(b).then(function () {
+    if (ST.layer === "beleg") openLayer(vBeleg(b.nr));
+    render();
+  }).catch(function (e) {
+    toast("Beleg ist gespeichert, PDF fehlt noch: " + e.message);
+    if (ST.layer === "beleg") openLayer(vBeleg(b.nr));
+  });
+}
+/* Beleg aus dem Entwurf für die Vorschau */
+function entwurfBeleg() {
+  var pos = positionen(), t = today();
+  return { nr: "", typ: D.bezug ? "Rechnung" : "Angebot", datum: t, von: D.von, bis: D.bis > D.von ? D.bis : "", kunde: D.kunde.trim() || "Kundenname",
+    anschrift: anschrift(), pos: pos.filter(function (p) { return p.text && p.menge; }), betrag: summe(pos), bezug: "",
+    d: { notiz: D.notiz, zahlung: {}, set: set() } };
 }
 
 document.addEventListener("click", function (ev) {
@@ -669,7 +805,7 @@ document.addEventListener("click", function (ev) {
     case "logout": api({ logout: true, token: ST.token }).catch(function () {}); ST.token = null; ls("token", null); ls("data", null); ST.data = null; render(); break;
     case "reload": laden().then(function () { toast("Aktualisiert"); }); break;
     case "filter": ST.filter = d.f; render(); break;
-    case "beleg": ST.layer = "beleg"; openLayer(vBeleg(d.nr)); break;
+    case "beleg": ST.layer = "beleg"; openLayer(vBeleg(d.nr)); pdfBereit().catch(function () {}); break;
     case "close": case "bg": closeLayer(); if (ST.tab === "neu") render(); break;
     case "art": D.art = d.a; saveDraft(); render(); break;
     case "paket": D.paket = d.p; saveDraft(); render(); break;
@@ -697,7 +833,22 @@ document.addEventListener("click", function (ev) {
     case "storno":
       var grund = prompt("Rechnung " + d.nr + " stornieren?\nEs wird eine Stornorechnung erstellt. Grund (optional):", "");
       if (grund === null) return;
-      aktion({ storno: { nr: d.nr, grund: grund } }, "Storniert").then(function (r) { render(); openLayer(vBeleg(r.nr)); }).catch(function () {}); break;
+      aktion({ storno: { nr: d.nr, grund: grund } }).then(function (r) { render(); ST.layer = "beleg"; openLayer(vBeleg(r.nr)); nachErstellen(r.beleg || belegNr(r.nr), "Storniert, Stornorechnung " + r.nr); }).catch(function () {}); break;
+    case "ansehen": var bb = belegNr(d.nr); if (bb) zeigeVorschau(bb, bb.nr, false); break;
+    case "zurueck": ST.layer = "beleg"; openLayer(vBeleg(d.nr)); break;
+    case "vorschau":
+      if (!positionen().length) return toast("Noch keine Leistungen");
+      zeigeVorschau(entwurfBeleg(), "Vorschau", true); break;
+    case "teilen": case "laden":
+      var tb = belegNr(d.nr); if (!tb) return;
+      el.disabled = true;
+      try { teilen(tb, a === "laden").catch(function (e) { toast(e.message); }).then(function () { el.disabled = false; }); }
+      catch (e) { el.disabled = false; toast("PDF konnte nicht erstellt werden: " + e.message); } break;
+    case "pdfnach":
+      var pb = belegNr(d.nr); if (!pb || ST.busy) return;
+      ST.busy = true; renderBusy();
+      pdfAblegen(pb).then(function () { toast("PDF liegt in Google Drive"); }).catch(function (e) { toast(e.message); })
+        .then(function () { ST.busy = false; if (ST.layer === "beleg") openLayer(vBeleg(pb.nr)); render(); }); break;
     case "an2re": belegLaden(ST.data.belege.filter(function (x) { return x.nr === d.nr; })[0], true); break;
     case "kopie": belegLaden(ST.data.belege.filter(function (x) { return x.nr === d.nr; })[0], false); break;
     case "ptab": ST.ptab = d.p; ST.q = ""; render(); break;
@@ -723,7 +874,13 @@ document.addEventListener("click", function (ev) {
         var k = inp.dataset.s, v = inp.value.trim();
         o[k] = ["stundensatz", "kmPreis", "folgetag", "zahlungsziel", "angebotGueltig"].indexOf(k) >= 0 ? num(v) : v;
       });
-      if (o.steuernr && !/^\d{2,3}\/\d{3,4}\/\d{4,5}$/.test(o.steuernr) && !confirm("Die Steuernummer sieht ungewöhnlich aus (erwartet z. B. 222/5000/1234). Trotzdem speichern?")) return;
+      if (o.steuernr && !steuernrForm(o.steuernr)) {
+        var sn = document.querySelector('[data-s="steuernr"]'); if (sn) { sn.classList.add("need"); sn.focus(); }
+        return toast("Steuernummer bitte so eingeben wie im Brief vom Finanzamt, z. B. 222/5000/1234");
+      }
+      if (o.iban) o.iban = o.iban.replace(/\s+/g, "").toUpperCase().replace(/(.{4})/g, "$1 ").trim();
+      if (o.iban && !/^DE\d{2}( ?\d{4}){4} ?\d{2}$/.test(o.iban)) return toast("Die IBAN sieht nicht richtig aus (DE und 20 Ziffern)");
+      if (o.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email)) return toast("Die E-Mail-Adresse sieht nicht richtig aus");
       aktion({ settings: o }, "Gespeichert").then(function () { render(); }).catch(function () {}); break;
   }
 });
@@ -750,6 +907,7 @@ document.addEventListener("input", function (ev) {
     return;
   }
   if (t.id === "pq") { ST.q = t.value; var pos = t.selectionStart; rLayer(); var n = document.getElementById("pq"); n.focus(); n.setSelectionRange(pos, pos); return; }
+  if (t.id === "bq") { ST.bq = t.value; var p3 = t.selectionStart; render(); var n3 = document.getElementById("bq"); if (n3) { n3.focus(); n3.setSelectionRange(p3, p3); } return; }
   if (t.id === "prq") { ST.q = t.value; var p2 = t.selectionStart; render(); var n2 = document.getElementById("prq"); n2.focus(); n2.setSelectionRange(p2, p2); }
 });
 document.addEventListener("change", function (ev) {
