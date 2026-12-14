@@ -406,6 +406,13 @@ function tage() {
 }
 function preisVon(typ, key) { var p = (ST.data && ST.data.preise) || {}; var v = p[typ + "|" + key]; return v == null ? null : v; }
 function teil(id) { return ((ST.data && ST.data.teile) || []).filter(function (t) { return t.id === id; })[0]; }
+// Nur große Geräte bekommen einen Tagespreis. Kabel, Netzteile, Stative und Kleinkram gehen mit dem Gerät mit.
+function mietbar(t) {
+  var b = t.bez || "";
+  if (/^Traversen Starter/.test(b)) return true;
+  if (["Ton", "Licht und Effekte", "Nebel", "DJ"].indexOf(t.kat) < 0) return false;
+  return !/Netzteil|Funkempfänger|Auslöser|fluid|Funk-DMX|Stativ|Distanzstange|Interface|Booster|Splitter/i.test(b);
+}
 function kit(key) { return ((ST.data && ST.data.kits) || []).filter(function (k) { return k.key === key; })[0]; }
 function paket(name) { return ((ST.data && ST.data.pakete) || []).filter(function (p) { return p.name === name; })[0]; }
 
@@ -622,7 +629,7 @@ function vPicker() {
   var q = ST.q.toLowerCase(), sel = {};
   D.extras.forEach(function (e) { sel[e.typ + "|" + e.key] = 1; });
   var kits = (ST.data.kits || []).filter(function (k) { return !q || k.name.toLowerCase().indexOf(q) >= 0; });
-  var teile = (ST.data.teile || []).filter(function (t) { return !q || (t.bez + " " + t.her + " " + t.mod + " " + t.kat + " " + t.id).toLowerCase().indexOf(q) >= 0; });
+  var teile = (ST.data.teile || []).filter(mietbar).filter(function (t) { return !q || (t.bez + " " + t.her + " " + t.mod + " " + t.kat + " " + t.id).toLowerCase().indexOf(q) >= 0; });
   var h = '<div class="nav" style="position:sticky;top:0"><div class="navrow"><span style="width:70px"></span><b>Hinzufügen</b><button class="navbtn" data-act="close"><b>Fertig</b></button></div>' +
     '<div class="search" style="margin-top:8px">' + IC.search + '<input id="pq" placeholder="Suchen" value="' + esc(ST.q) + '"></div></div>';
   if (kits.length) h += '<div class="sect" style="margin-top:8px"><div class="sect-h"><span>Kits</span></div><div class="group">' + kits.map(function (k) {
@@ -656,7 +663,7 @@ function vPreise() {
     return h;
   }
   var q = ST.q.toLowerCase();
-  h += '<div class="sect"><div class="search">' + IC.search + '<input id="prq" placeholder="Suchen" value="' + esc(ST.q) + '"></div></div><div class="hint">Preis pro Tag. Gleiche Modelle bekommen automatisch den gleichen Preis.</div>';
+  h += '<div class="sect"><div class="search">' + IC.search + '<input id="prq" placeholder="Suchen" value="' + esc(ST.q) + '"></div></div><div class="hint">Preis pro Tag. Nur große Geräte, Kabel und Zubehör sind im Preis drin. Gleiche Modelle bekommen automatisch den gleichen Preis.</div>';
   var row = function (typ, keys, titel, sub, anz) {
     var k0 = typ + "|" + keys[0], v = PE[k0] != null ? PE[k0] : preisVon(typ, keys[0]);
     return '<div class="cell"><span class="body"><div class="t">' + esc(titel) + '</div><div class="s">' + esc(sub) + (anz > 1 ? " · " + anz + " Stück" : "") + "</div></span>" +
@@ -666,7 +673,7 @@ function vPreise() {
     h += '<div class="sect"><div class="group">' + (ST.data.kits || []).filter(function (k) { return !q || k.name.toLowerCase().indexOf(q) >= 0; }).map(function (k) { return row("Kit", [k.key], k.name, k.inhalt, 1); }).join("") + "</div></div>";
   } else {
     var g = {}, order = [];
-    (ST.data.teile || []).forEach(function (t) {
+    (ST.data.teile || []).filter(mietbar).forEach(function (t) {
       if (q && (t.bez + " " + t.her + " " + t.mod + " " + t.kat).toLowerCase().indexOf(q) < 0) return;
       var key = t.kat + "|" + t.bez + "|" + t.her + "|" + t.mod;
       if (!g[key]) { g[key] = { kat: t.kat || "Sonstiges", t: t, ids: [] }; order.push(key); }
