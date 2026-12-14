@@ -413,6 +413,29 @@ function mietbar(t) {
   if (["Ton", "Licht und Effekte", "Nebel", "DJ"].indexOf(t.kat) < 0) return false;
   return !/Netzteil|Funkempfänger|Auslöser|fluid|Funk-DMX|Stativ|Distanzstange|Interface|Booster|Splitter/i.test(b);
 }
+// Preisvorschlag (recherchiert 14.12.2026): Tagespreis pro Stück, Sets und Pakete
+var VORSCHLAG = {
+  teile: [[/^Handmikrofon/, 20], [/^Subwoofer/, 45], [/^Top/, 25], [/^Mischpult/, 0], [/^Wash Moving Head/, 15], [/^LED Par \(die normalen\)/, 6], [/^LED Par \(Amazon/, 4],
+    [/^LED Par wasserfest/, 15], [/^Mini-Par/, 3], [/^Disco-Effektlicht/, 3], [/^DMX Controller/, 15], [/^Nebelmaschine klein/, 10], [/^Nebelmaschine/, 20], [/^DJ Controller/, 30], [/^Traversen Starter/, 30]],
+  kits: { "PA klein": 55, "PA mit Bass": 95, "Mikrofon-Set": 35, "Licht klein": 45, "Licht groß": 140, "DJ-Set": 115, "Komplett": 290 },
+  pakete: { "Komplett": 549, "Halb": 399 },
+  settings: { stundensatz: 30, kmPreis: 0.4 }
+};
+function vorschlagPreis(t) {
+  if (/^Mischpult/.test(t.bez)) return /X32/.test(t.mod) ? 50 : 10;
+  for (var i = 0; i < VORSCHLAG.teile.length; i++) if (VORSCHLAG.teile[i][0].test(t.bez)) return VORSCHLAG.teile[i][1];
+  return null;
+}
+function vorschlagUebernehmen() {
+  var liste = [], kitsDa = 0;
+  (ST.data.teile || []).filter(mietbar).forEach(function (t) { var v = vorschlagPreis(t); if (v != null) liste.push({ typ: "Teil", key: t.id, preis: v }); });
+  (ST.data.kits || []).forEach(function (k) { if (VORSCHLAG.kits[k.name] != null) { liste.push({ typ: "Kit", key: k.key, preis: VORSCHLAG.kits[k.name] }); kitsDa++; } });
+  var pak = (ST.data.pakete || []).map(function (p) { return { name: p.name, text: p.text, preis: VORSCHLAG.pakete[p.name] != null ? VORSCHLAG.pakete[p.name] : p.preis }; });
+  aktion({ settings: VORSCHLAG.settings }).then(function () { return aktion({ prices: liste }); })
+    .then(function () { return aktion({ pakete: pak }); })
+    .then(function () { render(); toast(kitsDa ? "Alle Preise übernommen" : "Preise übernommen. Sets fehlen noch, erst in der Inventar-App anlegen"); })
+    .catch(function () {});
+}
 function kit(key) { return ((ST.data && ST.data.kits) || []).filter(function (k) { return k.key === key; })[0]; }
 function paket(name) { return ((ST.data && ST.data.pakete) || []).filter(function (p) { return p.name === name; })[0]; }
 
@@ -710,6 +733,7 @@ function vEinst() {
   });
   h += '<div class="hint">Steuernummer steht im Brief vom Finanzamt Sankt Augustin, Form 222/1234/5678. Nicht die 11-stellige Steuer-ID.' + (platzhalter() && s.steuernr ? ' <b style="color:var(--bad)">Die eingetragene Nummer hat nicht das richtige Format.</b>' : "") + "</div>" +
     '<div class="btnrow" style="grid-template-columns:1fr"><button class="btn" data-act="ssave" data-busy>Speichern</button></div>' +
+    '<div class="sect"><div class="sect-h"><span>Preisvorschlag</span></div><div class="group"><button class="cell link" data-act="vorschlag" data-busy>Tagespreise, Sets, Pakete, 30 €/Std. und 0,40 €/km übernehmen</button></div></div>' +
     (ST.data.echt
       ? '<div class="sect"><div class="sect-h"><span>Echtbetrieb</span></div><div class="group"><div class="kv"><span class="k">Seit</span><span class="v">' + de(ST.data.echt) + '</span></div></div><div class="hint">Belege können nicht mehr gelöscht werden, nur storniert.</div></div>'
       : '<div class="sect"><div class="sect-h"><span>Testphase</span></div><div class="group">' +
@@ -858,6 +882,7 @@ document.addEventListener("click", function (ev) {
         .then(function () { ST.busy = false; if (ST.layer === "beleg") openLayer(vBeleg(pb.nr)); render(); }); break;
     case "an2re": belegLaden(ST.data.belege.filter(function (x) { return x.nr === d.nr; })[0], true); break;
     case "kopie": belegLaden(ST.data.belege.filter(function (x) { return x.nr === d.nr; })[0], false); break;
+    case "vorschlag": if (confirm("Vorgeschlagene Preise übernehmen? Vorhandene Preise werden überschrieben.")) vorschlagUebernehmen(); break;
     case "ptab": ST.ptab = d.p; ST.q = ""; render(); break;
     case "pkadd": ST.pk.push({ name: "", text: "", preis: "" }); render(); break;
     case "pkrm": ST.pk.splice(Number(d.i), 1); render(); break;
