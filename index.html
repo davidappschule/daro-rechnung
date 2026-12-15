@@ -417,8 +417,9 @@ function mietbar(t) {
 var VORSCHLAG = {
   teile: [[/^Handmikrofon/, 20], [/^Subwoofer/, 45], [/^Top/, 25], [/^Mischpult/, 0], [/^Wash Moving Head/, 15], [/^LED Par \(die normalen\)/, 6], [/^LED Par \(Amazon/, 4],
     [/^LED Par wasserfest/, 15], [/^Mini-Par/, 3], [/^Disco-Effektlicht/, 3], [/^DMX Controller/, 15], [/^Nebelmaschine klein/, 10], [/^Nebelmaschine/, 20], [/^DJ Controller/, 30], [/^Traversen Starter/, 30]],
-  kits: { "PA klein": 55, "PA mit Bass": 95, "Mikrofon-Set": 35, "Licht klein": 45, "Licht groß": 140, "DJ-Set": 115, "Komplett": 290 },
-  pakete: { "Komplett": 449, "Halb": 329 },
+  kits: { "Lautsprecheranlage Basic": 55, "Lautsprecheranlage Classic": 95, "Funkmikrofone": 35, "Licht Set Basic": 45, "Licht Set Classic": 140, "Licht und Ton Premium": 290 },
+  pakete: { "Rundum": 449, "Kompakt": 329 },
+  paketAlt: { "Komplett": "Rundum", "Halb": "Kompakt" },
   settings: { stundensatz: 30, kmPreis: 0.4 }
 };
 function vorschlagPreis(t) {
@@ -430,7 +431,7 @@ function vorschlagUebernehmen() {
   var liste = [], kitsDa = 0;
   (ST.data.teile || []).filter(mietbar).forEach(function (t) { var v = vorschlagPreis(t); if (v != null) liste.push({ typ: "Teil", key: t.id, preis: v }); });
   (ST.data.kits || []).forEach(function (k) { if (VORSCHLAG.kits[k.name] != null) { liste.push({ typ: "Kit", key: k.key, preis: VORSCHLAG.kits[k.name] }); kitsDa++; } });
-  var pak = (ST.data.pakete || []).map(function (p) { return { name: p.name, text: p.text, preis: VORSCHLAG.pakete[p.name] != null ? VORSCHLAG.pakete[p.name] : p.preis }; });
+  var pak = (ST.data.pakete || []).map(function (p) { var n = VORSCHLAG.paketAlt[p.name] || p.name; return { name: n, text: p.text, preis: VORSCHLAG.pakete[n] != null ? VORSCHLAG.pakete[n] : p.preis }; });
   aktion({ settings: VORSCHLAG.settings }).then(function () { return aktion({ prices: liste }); })
     .then(function () { return aktion({ pakete: pak }); })
     .then(function () { render(); toast(kitsDa ? "Alle Preise übernommen" : "Preise übernommen. Sets fehlen noch, erst in der Inventar-App anlegen"); })
