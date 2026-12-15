@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f2f2f7">
+<title>Mietvertrag | DaRo VT</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:17px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:#f2f2f7;color:#1c1c1e;padding:0 0 60px}
+.wrap{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:1.7rem;margin:12px 0 4px}
+h2{font-size:1.05rem;margin:26px 0 8px;color:#3a3a3c}
+.sub{color:#6c6c70;margin:0 0 8px;font-size:.95rem}
+.box{background:#fff;border-radius:12px;padding:4px 14px}
+label{display:block;padding:10px 0;border-bottom:1px solid #e5e5ea}
+.box label:last-child{border-bottom:0}
+label span{display:block;font-size:.82rem;color:#6c6c70;margin-bottom:2px}
+input[type=text],input[type=date],input[type=number],input[type=tel],textarea{width:100%;font:inherit;border:0;outline:0;padding:2px 0;background:transparent;color:inherit}
+textarea{resize:vertical;min-height:44px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.set{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid #e5e5ea}
+.set:last-child{border-bottom:0}
+.set input{width:44px;text-align:center;border:1px solid #c7c7cc;border-radius:8px;padding:8px 0;font-size:1.05rem}
+.set b{display:block;font-weight:600}
+.set small{color:#6c6c70}
+.set .p{text-align:right;color:#3a3a3c;font-variant-numeric:tabular-nums}
+.frei{display:grid;grid-template-columns:1fr 54px 78px 86px;gap:6px;padding:8px 0;border-bottom:1px solid #e5e5ea}
+.frei:last-child{border-bottom:0}
+.frei input{border:1px solid #c7c7cc;border-radius:8px;padding:8px;font-size:.95rem}
+.fh{display:grid;grid-template-columns:1fr 54px 78px 86px;gap:6px;font-size:.75rem;color:#6c6c70;padding-top:8px}
+.sum{background:#fff;border-radius:12px;padding:14px;margin-top:16px}
+.sum div{display:flex;justify-content:space-between;padding:3px 0}
+.sum .big{font-weight:700;font-size:1.15rem;border-top:1px solid #e5e5ea;margin-top:6px;padding-top:9px}
+.hint{font-size:.85rem;color:#6c6c70;margin:6px 2px}
+button{font:inherit;font-weight:600;border:0;border-radius:12px;padding:15px 18px;width:100%;margin-top:14px;background:#1c1c1e;color:#fff}
+button.sec{background:#fff;color:#1c1c1e;border:1px solid #c7c7cc}
+.chk{display:flex;gap:10px;align-items:center;padding:10px 0}
+.chk input{width:22px;height:22px}
+.err{color:#b3261e;margin:10px 2px;font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Mietvertrag</h1>
+<p class="sub">Technik zum Abholen. Die Kaution rechnet sich selbst aus.</p>
+
+<h2>Mieter</h2>
+<div class="box">
+<label><span>Name</span><input type="text" id="name" autocomplete="off"></label>
+<label><span>Straße und Hausnummer</span><input type="text" id="strasse" autocomplete="off"></label>
+<label><span>PLZ und Ort</span><input type="text" id="ort" autocomplete="off"></label>
+<label><span>Telefon</span><input type="tel" id="tel" autocomplete="off"></label>
+</div>
+
+<h2>Mietzeit</h2>
+<div class="box">
+<div class="row2">
+<label><span>Abholung</span><input type="date" id="von"></label>
+<label><span>Rückgabe</span><input type="date" id="bis"></label>
+</div>
+</div>
+<p class="hint" id="tageHint"></p>
+
+<h2>Was wird gemietet?</h2>
+<div class="box" id="sets"></div>
+<p class="hint">Zahl eintragen, wie oft das Set gemietet wird. Einzelne Geräte unten dazuschreiben.</p>
+
+<h2>Weitere Geräte</h2>
+<div class="box">
+<div class="fh"><span>Gerät</span><span>Anz.</span><span>Miete/Tag</span><span>Wert je Stück</span></div>
+<div id="frei"></div>
+</div>
+
+<h2>Kaution</h2>
+<div class="box">
+<div class="row2">
+<label><span>Anteil vom Wiederbeschaffungswert (%)</span><input type="number" id="pct" value="30" min="0" max="100" inputmode="decimal"></label>
+<label><span>Mindestkaution (€)</span><input type="number" id="minK" value="50" min="0" inputmode="decimal"></label>
+</div>
+<label><span>Kaution manuell festlegen (leer lassen für automatisch)</span><input type="number" id="kmanuell" inputmode="decimal" placeholder="automatisch"></label>
+</div>
+
+<div class="sum" id="sum"></div>
+<div class="hint">Die Kaution wird auf volle 10 € aufgerundet. Kleinunternehmer nach § 19 UStG: Es wird keine Umsatzsteuer ausgewiesen.</div>
+
+<div class="box" style="margin-top:16px">
+<label><span>Besondere Vereinbarungen (optional)</span><textarea id="notiz"></textarea></label>
+</div>
+
+<div id="err" class="err" hidden></div>
+<button id="mk">Mietvertrag als PDF erstellen</button>
+<button class="sec" id="dl">PDF herunterladen</button>
+</div>
+
+<script src="jspdf.min.js?v=421"></script>
+<script>
+(function () {
+"use strict";
+var SETS = [
+  { n: "Funkmikrofone", i: "2 Funkmikrofone mit Empfängern, Kabel", p: 35, w: 1158.80 },
+  { n: "Licht Set Basic", i: "8 LED-Par, Nebelmaschine klein, Kabel", p: 45, w: 500.00 },
+  { n: "Lautsprecheranlage Basic", i: "2 Lautsprecher, Mischpult, Kabel", p: 55, w: 634.80 },
+  { n: "Lautsprecheranlage Classic", i: "2 Lautsprecher, Subwoofer, Mischpult, Kabel", p: 95, w: 1058.70 },
+  { n: "Licht und Ton Classic", i: "2 Lautsprecher, Mischpult, 8 LED-Par, Nebelmaschine klein", p: 100, w: 1134.80 },
+  { n: "Licht Set Classic", i: "4 Moving Heads, 8 LED-Par, Controller, Nebelmaschine, Traverse", p: 140, w: 1346.98 },
+  { n: "Licht und Ton Premium", i: "Funkmikrofone, Lautsprecher, Subwoofer, Mischpulte, Moving Heads, LED-Par, Nebel", p: 290, w: 5298.98 }
+];
+var ABS = { name: "David Rottschäfer", firma: "DaRo VT", strasse: "Tulpenstraße 78", ort: "53347 Alfter", tel: "0151 56023181", mail: "david.rottschaefer@gmail.com" };
+var FREI_N = 3;
+var $ = function (id) { return document.getElementById(id); };
+function eur(x) { x = Math.round(x * 100) / 100; var p = Math.abs(x).toFixed(2).split("."); p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, "."); return (x < 0 ? "-" : "") + p[0] + "," + p[1] + " €"; }
+function num(v) { var n = parseFloat(String(v == null ? "" : v).replace(",", ".")); return isNaN(n) ? 0 : n; }
+function de(iso) { if (!iso) return ""; var p = iso.split("-"); return p[2] + "." + p[1] + "." + p[0]; }
+
+var setsEl = $("sets");
+SETS.forEach(function (s, i) {
+  var d = document.createElement("div"); d.className = "set";
+  d.innerHTML = '<input type="number" min="0" value="0" inputmode="numeric" data-i="' + i + '" aria-label="Anzahl ' + s.n + '"><div><b>' + s.n + '</b><small>' + s.i + '</small></div><div class="p">' + eur(s.p) + '</div>';
+  setsEl.appendChild(d);
+});
+var freiEl = $("frei");
+for (var k = 0; k < FREI_N; k++) {
+  var f = document.createElement("div"); f.className = "frei";
+  f.innerHTML = '<input type="text" data-f="t" placeholder="z. B. Moving Head"><input type="number" data-f="n" value="1" min="0" inputmode="numeric"><input type="number" data-f="p" placeholder="0" inputmode="decimal"><input type="number" data-f="w" placeholder="0" inputmode="decimal">';
+  freiEl.appendChild(f);
+}
+
+function tage() {
+  var v = $("von").value, b = $("bis").value;
+  if (!v || !b || b <= v) return 1;
+  return Math.round((new Date(b + "T12:00") - new Date(v + "T12:00")) / 864e5) + 1;
+}
+function calc() {
+  var pos = [], miete = 0, wert = 0, T = tage();
+  document.querySelectorAll("#sets input").forEach(function (el) {
+    var n = Math.floor(num(el.value)); if (n <= 0) return;
+    var s = SETS[+el.dataset.i];
+    pos.push({ text: s.n, detail: s.i, n: n, tag: s.p, wert: s.w });
+    miete += n * s.p * T; wert += n * s.w;
+  });
+  document.querySelectorAll("#frei .frei").forEach(function (row) {
+    var g = function (c) { return row.querySelector('[data-f="' + c + '"]').value; };
+    var t = g("t").trim(); if (!t) return;
+    var n = Math.floor(num(g("n"))) || 1, p = num(g("p")), w = num(g("w"));
+    pos.push({ text: t, detail: "", n: n, tag: p, wert: w });
+    miete += n * p * T; wert += n * w;
+  });
+  var auto = Math.max(num($("minK").value), wert * num($("pct").value) / 100);
+  auto = wert > 0 ? Math.ceil(auto / 10 - 1e-9) * 10 : 0;
+  var man = $("kmanuell").value.trim() !== "" ? num($("kmanuell").value) : null;
+  var kaution = man != null ? man : auto;
+  return { pos: pos, T: T, miete: Math.round(miete * 100) / 100, wert: Math.round(wert * 100) / 100, kaution: kaution, manuell: man != null };
+}
+function show() {
+  var c = calc();
+  $("tageHint").textContent = c.T + (c.T === 1 ? " Miettag" : " Miettage");
+  $("sum").innerHTML = '<div><span>Miete (' + c.T + (c.T === 1 ? " Tag" : " Tage") + ')</span><span>' + eur(c.miete) + '</span></div>' +
+    '<div><span>Wiederbeschaffungswert</span><span>' + eur(c.wert) + '</span></div>' +
+    '<div class="big"><span>Kaution' + (c.manuell ? " (manuell)" : "") + '</span><span>' + eur(c.kaution) + '</span></div>';
+}
+document.addEventListener("input", show); show();
+
+/* ---------- PDF ---------- */
+var CLEAN = /[^\x20-\x7e\xa0-\xff€–—„“”’\n]/g;
+function cl(s) { return String(s == null ? "" : s).replace(/[   ]/g, " ").replace(CLEAN, ""); }
+function bauePDF(c) {
+  var J = window.jspdf.jsPDF, d = new J({ unit: "mm", format: "a4" });
+  var L = 22, R = 188, W = R - L, y = 22, page = 1;
+  function foot() {
+    d.setFont("helvetica", "normal"); d.setFontSize(8); d.setTextColor(120);
+    d.text(cl(ABS.firma + ", " + ABS.name + ", " + ABS.strasse + ", " + ABS.ort), L, 287);
+    d.text("Seite " + page, R, 287, { align: "right" });
+    d.setTextColor(0);
+  }
+  function neu() { foot(); d.addPage(); page++; y = 22; }
+  function need(h) { if (y + h > 280) neu(); }
+  function txt(s, o) {
+    o = o || {}; var size = o.size || 10, lh = size * 0.46;
+    d.setFont("helvetica", o.bold ? "bold" : "normal"); d.setFontSize(size);
+    var lines = d.splitTextToSize(cl(s), o.w || W);
+    need(lines.length * lh + (o.after || 0));
+    d.setFont("helvetica", o.bold ? "bold" : "normal"); d.setFontSize(size); d.setTextColor(0);
+    d.text(lines, o.x || L, y, o.align ? { align: o.align } : undefined);
+    y += lines.length * lh + (o.after == null ? 2 : o.after);
+  }
+  function par(titel, text) {
+    need(14); txt(titel, { bold: true, size: 10.5, after: 1.2 });
+    (Array.isArray(text) ? text : [text]).forEach(function (t) { txt(t, { size: 9.5, after: 1.6 }); });
+    y += 1.5;
+  }
+
+  d.setFont("helvetica", "bold"); d.setFontSize(20); d.text("Mietvertrag", L, y); y += 8;
+  d.setFont("helvetica", "normal"); d.setFontSize(10); d.setTextColor(90);
+  d.text("Technikvermietung " + cl(ABS.firma), L, y); d.setTextColor(0); y += 10;
+
+  txt("Vermieter", { bold: true, after: 1 });
+  txt(ABS.name + " (" + ABS.firma + ")\n" + ABS.strasse + ", " + ABS.ort + "\nTelefon " + ABS.tel + ", " + ABS.mail, { after: 5 });
+  txt("Mieter", { bold: true, after: 1 });
+  txt((c.name || "_______________________________") + "\n" + ((c.strasse || c.ort) ? [c.strasse, c.ort].filter(Boolean).join(", ") : "_______________________________") + "\nTelefon " + (c.tel || "____________________"), { after: 6 });
+
+  par("§ 1 Mietgegenstand", "Der Vermieter überlässt dem Mieter die folgende Technik zur Nutzung. Zum Mietgegenstand gehören das genannte Zubehör wie Kabel, Netzteile und Stative.");
+  // Tabelle
+  var colN = L, colT = L + 14, colP = R - 36, colS = R;
+  need(14 + c.pos.length * 9);
+  d.setFont("helvetica", "bold"); d.setFontSize(9); d.setTextColor(90);
+  d.text("Anz.", colN, y); d.text("Gerät", colT, y); d.text("Miete/Tag", colP, y, { align: "right" }); d.text("Wert", colS, y, { align: "right" }); d.setTextColor(0);
+  y += 1.8; d.setDrawColor(190); d.line(L, y, R, y); y += 4.5;
+  c.pos.forEach(function (p) {
+    var inh = p.detail ? d.splitTextToSize(cl(p.detail), colP - colT - 20) : [];
+    need(6 + inh.length * 4);
+    d.setFont("helvetica", "bold"); d.setFontSize(9.5);
+    d.text(String(p.n), colN, y); d.text(cl(p.text), colT, y);
+    d.setFont("helvetica", "normal");
+    d.text(eur(p.tag * p.n), colP, y, { align: "right" }); d.text(eur(p.wert * p.n), colS, y, { align: "right" });
+    y += 4.2;
+    if (inh.length) { d.setFontSize(8.5); d.setTextColor(100); d.text(inh, colT, y); d.setTextColor(0); y += inh.length * 3.7; }
+    y += 1.6;
+  });
+  d.line(L, y - 1, R, y - 1); y += 3;
+  d.setFont("helvetica", "bold"); d.setFontSize(9.5);
+  d.text("Wiederbeschaffungswert gesamt", colP - 26, y, { align: "right" }); d.text(eur(c.wert), colS, y, { align: "right" }); y += 8;
+
+  par("§ 2 Mietzeit", "Die Technik wird am " + (c.von ? de(c.von) : "__________") + " abgeholt und spätestens am " + (c.bis ? de(c.bis) : "__________") + " bis 18:00 Uhr zurückgegeben, sofern nichts anderes vereinbart ist. Das sind " + c.T + (c.T === 1 ? " Miettag" : " Miettage") + ". Bei verspäteter Rückgabe wird für jeden weiteren Tag die Tagesmiete berechnet.");
+  par("§ 3 Miete", ["Die Miete beträgt für die gesamte Mietzeit " + eur(c.miete) + ".",
+    "Der Vermieter ist Kleinunternehmer nach § 19 UStG. Es wird keine Umsatzsteuer ausgewiesen. Die Miete ist bei Abholung bar oder per Überweisung fällig."]);
+  par("§ 4 Kaution", ["Der Mieter zahlt vor der Übergabe eine Kaution von " + eur(c.kaution) + ". Sie dient zur Sicherung aller Ansprüche des Vermieters aus diesem Vertrag.",
+    "Die Kaution wird bei der Rückgabe zurückgezahlt, sobald der Vermieter die vollständige und unbeschädigte Technik geprüft hat, spätestens innerhalb von 7 Tagen. Der Vermieter darf damit Schäden, fehlende Teile und offene Beträge verrechnen. Die Kaution wird nicht verzinst."]);
+  par("§ 5 Übergabe", "Die Technik wird funktionsfähig übergeben. Der Vermieter erklärt dem Mieter den Anschluss und die Bedienung. Der Mieter prüft die Geräte bei der Übergabe und meldet erkennbare Mängel sofort. Ohne Meldung gelten die Geräte als einwandfrei übernommen. Zur Übergabe bringt der Mieter einen gültigen Personalausweis mit, der dem Vermieter gezeigt wird.");
+  par("§ 6 Pflichten des Mieters", ["Der Mieter geht mit der Technik sorgfältig um und nutzt sie nur für den vereinbarten Zweck. Er schützt sie vor Nässe, Stößen und Diebstahl und lässt sie nie unbeaufsichtigt im Auto oder im Freien.",
+    "Der Mieter darf die Technik nicht verändern, öffnen, reparieren oder an Dritte weitergeben oder untervermieten. Verkabelung und Aufbau müssen so erfolgen, dass niemand stolpern oder durch Strom oder herabfallende Teile verletzt werden kann. Lautsprecher und Licht stehen sicher und standfest.",
+    "Der Mieter hält die Lautstärke im gesetzlichen Rahmen ein und kümmert sich selbst um nötige Genehmigungen und um die Gema."]);
+  par("§ 7 Haftung", ["Der Mieter haftet für Verlust, Diebstahl und Beschädigung der Technik von der Übergabe bis zur Rückgabe, auch ohne eigenes Verschulden. Bei Verlust oder Totalschaden zahlt er den Wiederbeschaffungswert, bei Beschädigung die Reparaturkosten, höchstens den Wiederbeschaffungswert. Der Mieter ersetzt auch Schäden an Verbrauchsmaterial wie Nebelfluid, wenn es verbraucht oder verschüttet wurde.",
+    "Der Vermieter haftet nicht für Schäden, die bei der Nutzung der Technik entstehen, außer bei Vorsatz und grober Fahrlässigkeit und bei Verletzung von Leben, Körper und Gesundheit. Der Mieter ist für den sicheren Betrieb während der Mietzeit selbst verantwortlich."]);
+  par("§ 8 Rückgabe", "Der Mieter gibt die Technik vollständig, sauber und gut verpackt zurück. Fehlende oder beschädigte Teile werden auf seine Kosten ersetzt oder repariert. Bei starker Verschmutzung kann der Vermieter die Reinigungskosten berechnen.");
+  par("§ 9 Rücktritt", "Sagt der Mieter bis 3 Tage vor der Abholung ab, entstehen keine Kosten. Danach kann der Vermieter die halbe Miete verlangen, es sei denn, die Technik konnte anderweitig vermietet werden.");
+  par("§ 10 Schlussbestimmungen", "Änderungen und Ergänzungen bedürfen der Textform. Ist eine Bestimmung unwirksam, bleibt der übrige Vertrag wirksam. Es gilt deutsches Recht.");
+  if (c.notiz) par("Besondere Vereinbarungen", c.notiz);
+
+  need(46);
+  y += 4;
+  d.setFont("helvetica", "normal"); d.setFontSize(9.5);
+  d.text("Alfter, den ____________________", L, y); y += 16;
+  d.setDrawColor(60); d.line(L, y, L + 70, y); d.line(R - 70, y, R, y); y += 4.5;
+  d.setFontSize(8.5); d.setTextColor(100);
+  d.text("Vermieter", L, y); d.text("Mieter", R - 70, y); d.setTextColor(0); y += 10;
+
+  need(60);
+  d.setFont("helvetica", "bold"); d.setFontSize(10.5); d.text("Übergabe und Rückgabe", L, y); y += 6;
+  d.setFont("helvetica", "normal"); d.setFontSize(9.5);
+  var l1 = ["Kaution von " + eur(c.kaution) + " erhalten:", "Miete von " + eur(c.miete) + " erhalten:", "Personalausweis gezeigt:", "Zustand bei Übergabe in Ordnung:", "Alles vollständig zurückgegeben:", "Kaution zurückgezahlt am:"];
+  l1.forEach(function (t) { d.text("[   ]  " + cl(t), L, y); y += 6; });
+  y += 2; d.setFontSize(8.5); d.setTextColor(100); d.text("Anmerkungen:", L, y); d.setTextColor(0); y += 6; d.setDrawColor(190); d.line(L, y, R, y); y += 7; d.line(L, y, R, y);
+  foot();
+  var nm = "Mietvertrag " + (c.name || "Mieter").replace(/[^A-Za-zÄÖÜäöüß0-9 .\-_]/g, "").trim() + ".pdf";
+  return { doc: d, name: nm };
+}
+function collect() {
+  var c = calc();
+  c.name = $("name").value.trim(); c.strasse = $("strasse").value.trim(); c.ort = $("ort").value.trim(); c.tel = $("tel").value.trim();
+  c.von = $("von").value; c.bis = $("bis").value; c.notiz = $("notiz").value.trim();
+  return c;
+}
+function fehler(m) { var e = $("err"); e.hidden = !m; e.textContent = m || ""; }
+function check(c) {
+  if (!c.pos.length) { fehler("Bitte mindestens ein Set oder Gerät eintragen."); return false; }
+  if (!c.name) { fehler("Bitte den Namen des Mieters eintragen."); return false; }
+  if (!c.von || !c.bis) { fehler("Bitte Abholung und Rückgabe eintragen."); return false; }
+  if (c.bis < c.von) { fehler("Die Rückgabe liegt vor der Abholung."); return false; }
+  fehler(""); return true;
+}
+function laden(blob, name) {
+  var u = URL.createObjectURL(blob), a = document.createElement("a"); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(u); }, 30000);
+}
+$("mk").addEventListener("click", function () {
+  var c = collect(); if (!check(c)) return;
+  var r = bauePDF(c), blob = r.doc.output("blob");
+  var file = typeof File === "function" ? new File([blob], r.name, { type: "application/pdf" }) : null;
+  if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+    navigator.share({ files: [file], title: r.name.replace(/\.pdf$/, "") }).catch(function (e) { if (!e || e.name !== "AbortError") laden(blob, r.name); });
+  } else laden(blob, r.name);
+});
+$("dl").addEventListener("click", function () {
+  var c = collect(); if (!check(c)) return;
+  var r = bauePDF(c); laden(r.doc.output("blob"), r.name);
+});
+window.__bauePDF = function (c) { return bauePDF(c); };
+})();
+</script>
+</body>
+</html>

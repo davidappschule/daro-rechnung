@@ -743,7 +743,7 @@ function vEinst() {
         '<div class="hint">Löscht alle Angebote, Rechnungen und Stornos samt PDFs. Die Nummern fangen wieder bei 001 an. Vor der ersten echten Rechnung auf "Echtbetrieb starten" tippen. Danach geht Löschen nicht mehr (GoBD).</div></div>') +
     '<div class="sect"><div class="group"><a class="cell link" href="' + SHEET_URL + '" target="_blank" rel="noopener">Google Tabelle öffnen</a>' +
     (s.ordnerId ? '<a class="cell link" href="https://drive.google.com/drive/folders/' + esc(s.ordnerId) + '" target="_blank" rel="noopener">Ordner mit allen PDFs</a>' : "") +
-    '<a class="cell link" href="' + INVENTAR_URL + '">Zum Inventar</a><button class="cell link danger" data-act="logout">Abmelden</button></div></div>' +
+    '<a class="cell link" href="mietvertrag.html">Mietvertrag erstellen</a><a class="cell link" href="' + INVENTAR_URL + '">Zum Inventar</a><button class="cell link danger" data-act="logout">Abmelden</button></div></div>' +
     '<div class="hint" style="padding-bottom:30px">Belege 8 Jahre aufbewahren (ab Ende des Jahres, in dem sie erstellt wurden). Die PDFs liegen in deinem Google Drive.</div>' +
     '<div class="hint" style="padding-bottom:30px"><a href="https://darovt.de/impressum.html" style="color:inherit">Impressum</a> · <a href="https://darovt.de/datenschutz.html" style="color:inherit">Datenschutz</a></div>';
   return h;
