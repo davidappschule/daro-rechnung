@@ -432,7 +432,9 @@ function vorschlagUebernehmen() {
   (ST.data.teile || []).filter(mietbar).forEach(function (t) { var v = vorschlagPreis(t); if (v != null) liste.push({ typ: "Teil", key: t.id, preis: v }); });
   (ST.data.kits || []).forEach(function (k) { if (VORSCHLAG.kits[k.name] != null) { liste.push({ typ: "Kit", key: k.key, preis: VORSCHLAG.kits[k.name] }); kitsDa++; } });
   var pak = (ST.data.pakete || []).map(function (p) { var n = VORSCHLAG.paketAlt[p.name] || p.name; return { name: n, text: p.text, preis: VORSCHLAG.pakete[n] != null ? VORSCHLAG.pakete[n] : p.preis }; });
-  aktion({ settings: VORSCHLAG.settings }).then(function () { return aktion({ prices: liste }); })
+  var cur = set(), neu = {};
+  Object.keys(VORSCHLAG.settings).forEach(function (k) { if (!num(cur[k])) neu[k] = VORSCHLAG.settings[k]; });
+  (Object.keys(neu).length ? aktion({ settings: neu }) : Promise.resolve()).then(function () { return aktion({ prices: liste }); })
     .then(function () { return aktion({ pakete: pak }); })
     .then(function () { render(); toast(kitsDa ? "Alle Preise übernommen" : "Preise übernommen. Sets fehlen noch, erst in der Inventar-App anlegen"); })
     .catch(function () {});
@@ -920,14 +922,13 @@ document.addEventListener("click", function (ev) {
         var k = inp.dataset.s, v = inp.value.trim();
         o[k] = ["stundensatz", "kmPreis", "folgetag", "zahlungsziel", "angebotGueltig"].indexOf(k) >= 0 ? num(v) : v;
       });
-      if (o.steuernr && !steuernrForm(o.steuernr)) {
-        var sn = document.querySelector('[data-s="steuernr"]'); if (sn) { sn.classList.add("need"); sn.focus(); }
-        return toast("Steuernummer bitte so eingeben wie im Brief vom Finanzamt, z. B. 222/5000/1234");
-      }
+      // Ungültige Felder werden nicht gespeichert, alles andere schon
+      var weg = [];
+      if (o.steuernr && !steuernrForm(o.steuernr)) { delete o.steuernr; weg.push("Steuernummer"); var sn = document.querySelector('[data-s="steuernr"]'); if (sn) sn.classList.add("need"); }
       if (o.iban) o.iban = o.iban.replace(/\s+/g, "").toUpperCase().replace(/(.{4})/g, "$1 ").trim();
-      if (o.iban && !/^DE\d{2}( ?\d{4}){4} ?\d{2}$/.test(o.iban)) return toast("Die IBAN sieht nicht richtig aus (DE und 20 Ziffern)");
-      if (o.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email)) return toast("Die E-Mail-Adresse sieht nicht richtig aus");
-      aktion({ settings: o }, "Gespeichert").then(function () { render(); }).catch(function () {}); break;
+      if (o.iban && !/^DE\d{2}( ?\d{4}){4} ?\d{2}$/.test(o.iban)) { delete o.iban; weg.push("IBAN"); }
+      if (o.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email)) { delete o.email; weg.push("E-Mail"); }
+      aktion({ settings: o }, weg.length ? "Gespeichert. Nicht übernommen: " + weg.join(", ") + " (Format prüfen)" : "Gespeichert").then(function () { render(); }).catch(function () {}); break;
   }
 });
 
