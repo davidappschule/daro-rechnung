@@ -985,6 +985,16 @@ function terminLesen() {
   var m = location.hash.match(/^#termin=(.+)$/); if (!m) return null;
   try { return JSON.parse(decodeURIComponent(m[1])); } catch (e) { return null; }
 }
+// Alte Paketnamen (Komplett/Halb, 449/329) einmalig auf die Webseiten-Preise umstellen
+var paketeUmgestellt = false;
+function paketeAnpassen() {
+  if (paketeUmgestellt || !ST.token || !ST.data || !ST.data.pakete) return Promise.resolve();
+  var alt = ST.data.pakete.some(function (p) { return VORSCHLAG.paketAlt[p.name]; });
+  if (!alt) return Promise.resolve();
+  paketeUmgestellt = true;
+  var pak = ST.data.pakete.map(function (p) { var n = VORSCHLAG.paketAlt[p.name] || p.name; return { name: n, text: p.text, preis: VORSCHLAG.pakete[n] != null ? VORSCHLAG.pakete[n] : p.preis }; });
+  return aktion({ pakete: pak }).then(function () { if (VORSCHLAG.paketAlt[D.paket]) { D.paket = VORSCHLAG.paketAlt[D.paket]; saveDraft(); } render(); toast("Pakete auf Rundum 400 € und Kompakt 300 € umgestellt"); }).catch(function () {});
+}
 function terminUebernehmen() {
   var t = terminLesen(); if (!t) return;
   if (!ST.token || !ST.data || !ST.data.teile) return; // nach dem Anmelden bzw. Laden nochmal
@@ -999,6 +1009,7 @@ function terminUebernehmen() {
   var namen = ((ST.data && ST.data.pakete) || []).map(function (p) { return p.name; });
   var gross = geraete.length > 12 || ids.some(function (id) { var x = teil(id); return x && /Moving Head|Traverse|Subwoofer/.test(x.bez); });
   var wahl = gross ? ["Rundum", "Komplett"] : ["Kompakt", "Halb"];
+  if (VORSCHLAG.paketAlt[wahl[1]] && namen.indexOf(wahl[0]) < 0 && namen.indexOf(wahl[1]) >= 0) paketeAnpassen();
   D.paket = wahl.filter(function (n) { return namen.indexOf(n) >= 0; })[0] || "";
   D.vorschlag = { paket: D.paket, rest: rest };
   saveDraft(); ST.tab = "neu"; render();
@@ -1007,7 +1018,7 @@ function terminUebernehmen() {
 window.addEventListener("hashchange", function () { terminUebernehmen(); });
 
 render();
-if (ST.token) laden().then(terminUebernehmen); else checkPw();
+if (ST.token) laden().then(paketeAnpassen).then(terminUebernehmen); else checkPw();
 terminUebernehmen();
 document.addEventListener("visibilitychange", function () { if (!document.hidden && ST.token && !ST.busy && !ST.layer) laden(); });
 </script>
