@@ -625,13 +625,15 @@ function vNeu() {
       '<button class="cell link" data-act="picker">Kits und Teile hinzufügen</button></div></div>';
     h += '<div class="sect"><div class="sect-h"><span>Arbeit und Fahrt</span></div><div class="group">' +
       '<div class="kv"><span class="k">Arbeitszeit</span><input data-f="stunden" inputmode="decimal" value="' + esc(D.stunden) + '" placeholder="0 Std. × ' + eur(s.stundensatz) + '"></div>' +
-      '<div class="kv"><span class="k">Strecke einfach</span><input data-f="km" inputmode="decimal" value="' + esc(D.km) + '" placeholder="0 km × 2 × ' + eur(s.kmPreis) + '"></div></div></div>';
+      '<div class="kv"><span class="k">Strecke einfach</span><input data-f="km" inputmode="decimal" value="' + esc(D.km) + '" placeholder="0 km × 2 × ' + eur(s.kmPreis) + '"></div></div>' +
+      (D.vorschlag ? '<div class="hint">Vorschlag aus dem Termin: ' + D.vorschlag.auf + " Std. Auf- und Abbau plus " + D.vorschlag.betreuung + " Std. Betreuung. Bitte an deinen Abend anpassen." + (D.vorschlag.rest ? " " + D.vorschlag.rest + " Kabel und Kleinteile sind im Gerätepreis enthalten." : "") + "</div>" : "") + "</div>";
   }
   h += '<div class="sect"><div class="sect-h"><span>Freie Positionen</span></div><div class="group">' +
     D.frei.map(function (x, i) {
       return '<div class="frei"><input data-fr="' + i + '" data-k="text" value="' + esc(x.text) + '" placeholder="Text"><input data-fr="' + i + '" data-k="menge" inputmode="decimal" value="' + esc(x.menge) + '" placeholder="Menge">' +
         '<input data-fr="' + i + '" data-k="preis" inputmode="decimal" value="' + esc(x.preis) + '" placeholder="Preis €"><button class="rm" data-act="frrm" data-i="' + i + '">' + IC.x + "</button></div>";
-    }).join("") + '<button class="cell link" data-act="fradd">Position hinzufügen</button></div></div>';
+    }).join("") + '<button class="cell link" data-act="fradd">Position hinzufügen</button></div>' +
+    '<div class="chips" style="margin-top:8px">' + ["Transporter", "Aufbau am Vortag", "Stromaggregat", "Nachtzuschlag"].map(function (x) { return '<button class="chip" data-act="frquick" data-x="' + x + '">+ ' + x + "</button>"; }).join("") + "</div></div>";
   if (!D.fest) h += '<div class="sect"><div class="sect-h"><span>Rabatt</span></div><div class="group"><div class="kv"><span class="k"><span class="seg" style="width:110px"><button data-act="rart" data-r="%" aria-pressed="' + (D.rabattArt === "%") + '">%</button><button data-act="rart" data-r="€" aria-pressed="' + (D.rabattArt === "€") + '">€</button></span></span>' +
     '<input data-f="rabatt" inputmode="decimal" value="' + esc(D.rabatt) + '" placeholder="0"></div></div></div>';
   h += '<div class="sect"><div class="sect-h"><span>Hinweis auf dem Beleg (optional)</span></div><textarea class="field" data-f="notiz" placeholder="z. B. Aufbau ab 16 Uhr, Strom bauseits">' + esc(D.notiz) + "</textarea></div>";
@@ -833,7 +835,7 @@ document.addEventListener("click", function (ev) {
     case "clearurl": ST.url = ""; ls("url", null); render(); break;
     case "login":
       var pw = document.getElementById("pw").value;
-      aktion({ login: true, password: pw }).then(function (r) { ST.token = r.token; ls("token", r.token); setData(r.data); render(); }).catch(function () {}); break;
+      aktion({ login: true, password: pw }).then(function (r) { ST.token = r.token; ls("token", r.token); setData(r.data); render(); terminUebernehmen(); }).catch(function () {}); break;
     case "logout": api({ logout: true, token: ST.token }).catch(function () {}); ST.token = null; ls("token", null); ls("data", null); ST.data = null; render(); break;
     case "reload": laden().then(function () { toast("Aktualisiert"); }); break;
     case "filter": ST.filter = d.f; render(); break;
@@ -850,6 +852,7 @@ document.addEventListener("click", function (ev) {
     case "exrm": D.extras.splice(Number(d.i), 1); saveDraft(); render(); break;
     case "exn": var e = D.extras[Number(d.i)]; e.n = Math.max(1, (e.n || 1) + Number(d.d)); saveDraft(); render(); break;
     case "fradd": D.frei.push({ text: "", menge: 1, preis: "" }); saveDraft(); render(); break;
+    case "frquick": D.frei.push({ text: d.x, menge: 1, preis: "" }); saveDraft(); render(); var fl = document.querySelectorAll('[data-k="preis"]'); if (fl.length) fl[fl.length - 1].focus(); break;
     case "frrm": D.frei.splice(Number(d.i), 1); saveDraft(); render(); break;
     case "rart": D.rabattArt = d.r; saveDraft(); render(); break;
     case "neuberechnen": D.fest = null; saveDraft(); render(); break;
@@ -958,8 +961,41 @@ function checkPw() {
   api({ status: true }).then(function (r) { ST.hasPw = r.hasPw; render(); }).catch(function () { toast("Web-App nicht erreichbar"); });
 }
 
+/* ---------- Termin aus der Inventar-App übernehmen ---------- */
+function ausRanges(str) {
+  var ids = [];
+  String(str || "").split(",").forEach(function (part) {
+    var m = part.trim().match(/^(\d+)(?:-(\d+))?$/); if (!m) return;
+    var a = Number(m[1]), b = m[2] ? Number(m[2]) : a;
+    for (var i = a; i <= b && ids.length < 2000; i++) ids.push(i);
+  });
+  return ids;
+}
+function terminLesen() {
+  var m = location.hash.match(/^#termin=(.+)$/); if (!m) return null;
+  try { return JSON.parse(decodeURIComponent(m[1])); } catch (e) { return null; }
+}
+function terminUebernehmen() {
+  var t = terminLesen(); if (!t) return;
+  if (!ST.token || !ST.data || !ST.data.teile) return; // nach dem Anmelden bzw. Laden nochmal
+  history.replaceState(null, "", location.pathname + location.search);
+  var leer = !D.kunde && !D.extras.length && !D.frei.length && !D.paket && !D.fest;
+  if (!leer && !confirm("Der angefangene Beleg wird durch den Termin \"" + (t.n || "") + "\" ersetzt. Weiter?")) return;
+  var ids = ausRanges(t.i), geraete = [], rest = 0;
+  ids.forEach(function (id) { var x = teil(id); if (x && mietbar(x)) geraete.push({ typ: "Teil", key: id }); else if (x) rest++; });
+  D = neuerEntwurf();
+  D.art = "Veranstaltung"; D.von = t.v || ""; D.bis = t.b && t.b !== t.v ? t.b : "";
+  D.extras = geraete; D.notiz = t.n ? "Veranstaltung: " + t.n : "";
+  var auf = Math.min(6, Math.max(2, Math.round(geraete.length / 8 + 1)));
+  D.stunden = String(auf + 5); D.vorschlag = { auf: auf, betreuung: 5, termin: t.n || "", rest: rest };
+  saveDraft(); ST.tab = "neu"; render();
+  toast(geraete.length + " Geräte aus \"" + (t.n || "Termin") + "\" übernommen");
+}
+window.addEventListener("hashchange", function () { terminUebernehmen(); });
+
 render();
-if (ST.token) laden(); else checkPw();
+if (ST.token) laden().then(terminUebernehmen); else checkPw();
+terminUebernehmen();
 document.addEventListener("visibilitychange", function () { if (!document.hidden && ST.token && !ST.busy && !ST.layer) laden(); });
 </script>
 </body>
