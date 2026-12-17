@@ -273,7 +273,7 @@ function platzhalter() {
 }
 function steuernrForm(v) { v = String(v || "").trim(); return /^\d{2,3}\/\d{3,4}\/\d{4,5}$/.test(v) || /^\d{13}$/.test(v); }
 function toast(t) { var el = document.getElementById("toast"); el.innerHTML = '<div class="toast">' + esc(t) + "</div>"; clearTimeout(toast.t); toast.t = setTimeout(function () { el.innerHTML = ""; }, 2600); }
-function neuerEntwurf() { return { art: "Veranstaltung", kunde: "", strasse: "", ort: "", kontakt: "", von: "", bis: "", paket: "", stunden: "", km: "", extras: [], frei: [], rabattArt: "%", rabatt: "", notiz: "", bezug: "", fest: null, uid: uid() }; }
+function neuerEntwurf() { return { art: "Veranstaltung", kunde: "", strasse: "", ort: "", kontakt: "", von: "", bis: "", paket: "", stunden: "", km: "", extras: [], frei: [], rabattArt: "%", rabatt: "", rabattText: "", notiz: "", bezug: "", fest: null, uid: uid() }; }
 function saveDraft() { ls("draft", D); }
 
 var IC = {
@@ -473,8 +473,9 @@ function positionen() {
   if (!D.fest) {
     var zw = summe(pos), r = num(D.rabatt);
     if (r > 0 && zw > 0) {
-      var betrag = D.rabattArt === "%" ? rnd(zw * Math.min(r, 100) / 100) : Math.min(r, zw);
-      pos.push({ text: "Rabatt" + (D.rabattArt === "%" ? " " + String(r).replace(".", ",") + " %" : ""), detail: "", menge: 1, einheit: "", preis: -betrag });
+      var betrag = D.rabattArt === "%" ? rnd(zw * Math.min(r, 100) / 100) : D.rabattArt === "end" ? rnd(Math.max(0, zw - r)) : Math.min(r, zw);
+      var name = (D.rabattText || "").trim() || (D.rabattArt === "end" ? "Paketrabatt" : "Rabatt");
+      if (betrag > 0) pos.push({ text: name + (D.rabattArt === "%" ? " " + String(r).replace(".", ",") + " %" : ""), detail: "", menge: 1, einheit: "", preis: -betrag });
     }
   }
   return pos;
@@ -634,8 +635,10 @@ function vNeu() {
         '<input data-fr="' + i + '" data-k="preis" inputmode="decimal" value="' + esc(x.preis) + '" placeholder="Preis €"><button class="rm" data-act="frrm" data-i="' + i + '">' + IC.x + "</button></div>";
     }).join("") + '<button class="cell link" data-act="fradd">Position hinzufügen</button></div>' +
     '<div class="chips" style="margin-top:8px">' + ["Transporter", "Aufbau am Vortag", "Stromaggregat", "Nachtzuschlag"].map(function (x) { return '<button class="chip" data-act="frquick" data-x="' + x + '">+ ' + x + "</button>"; }).join("") + "</div></div>";
-  if (!D.fest) h += '<div class="sect"><div class="sect-h"><span>Rabatt</span></div><div class="group"><div class="kv"><span class="k"><span class="seg" style="width:110px"><button data-act="rart" data-r="%" aria-pressed="' + (D.rabattArt === "%") + '">%</button><button data-act="rart" data-r="€" aria-pressed="' + (D.rabattArt === "€") + '">€</button></span></span>' +
-    '<input data-f="rabatt" inputmode="decimal" value="' + esc(D.rabatt) + '" placeholder="0"></div></div></div>';
+  if (!D.fest) h += '<div class="sect"><div class="sect-h"><span>Rabatt oder Endpreis</span></div><div class="group"><div class="kv"><span class="k"><span class="seg" style="width:200px"><button data-act="rart" data-r="%" aria-pressed="' + (D.rabattArt === "%") + '">%</button><button data-act="rart" data-r="€" aria-pressed="' + (D.rabattArt === "€") + '">€</button><button data-act="rart" data-r="end" aria-pressed="' + (D.rabattArt === "end") + '">Endpreis</button></span></span>' +
+    '<input data-f="rabatt" inputmode="decimal" value="' + esc(D.rabatt) + '" placeholder="' + (D.rabattArt === "end" ? "z. B. 450" : "0") + '"></div>' +
+    '<div class="kv"><span class="k">Name</span><input data-f="rabattText" value="' + esc(D.rabattText) + '" placeholder="' + (D.rabattArt === "end" ? "Paketrabatt" : "z. B. Freundschaftsrabatt") + '"></div></div>' +
+    (D.rabattArt === "end" ? '<div class="hint">Gib den Preis ein, den der Kunde am Ende zahlen soll. Die Differenz steht als Rabatt auf dem Beleg.</div>' : "") + "</div>";
   h += '<div class="sect"><div class="sect-h"><span>Hinweis auf dem Beleg (optional)</span></div><textarea class="field" data-f="notiz" placeholder="z. B. Aufbau ab 16 Uhr, Strom bauseits">' + esc(D.notiz) + "</textarea></div>";
   h += '<div class="sect"><div class="sect-h"><span>Übersicht</span></div><div class="group" id="sum">' + vSumme() + "</div></div>";
   h += '<div class="sect" style="margin-top:14px"><div class="group"><button class="cell link" data-act="vorschau">' + IC.eye.replace("<svg", '<svg style="width:20px;height:20px"') + " Vorschau ansehen</button></div></div>";
