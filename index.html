@@ -440,6 +440,12 @@ function vorschlagUebernehmen() {
 function kit(key) { return ((ST.data && ST.data.kits) || []).filter(function (k) { return k.key === key; })[0]; }
 function paket(name) { return ((ST.data && ST.data.pakete) || []).filter(function (p) { return p.name === name; })[0]; }
 
+function imPaket() { return D.art === "Veranstaltung" && !!D.paket && !!paket(D.paket); }
+function technikText() {
+  var g = {}, o = [];
+  D.extras.filter(function (e) { return e.typ === "Teil"; }).forEach(function (e) { var x = teil(e.key); if (!x) return; if (!g[x.bez]) { g[x.bez] = 0; o.push(x.bez); } g[x.bez]++; });
+  return o.map(function (b) { return g[b] + "× " + b.replace(/ \(die normalen\)| \(Lautsprecher\)/, ""); }).join(", ");
+}
 function positionen() {
   var s = set(), pos = [];
   if (D.fest) pos = D.fest.map(function (p) { return Object.assign({}, p); });
@@ -448,7 +454,7 @@ function positionen() {
     var tageText = t > 1 ? t + " Tage (Tag 1 voll, ab Tag 2 je " + num(s.folgetag) + " %)" : "";
     if (D.art === "Veranstaltung" && D.paket) {
       var pk = paket(D.paket);
-      if (pk) pos.push({ text: "Paket " + pk.name, detail: pk.text, menge: t, einheit: t > 1 ? "Abende" : "Abend", preis: pk.preis });
+      if (pk) { var tt = technikText(); pos.push({ text: "Paket " + pk.name, detail: [pk.text, tt ? "Technik: " + tt : ""].filter(Boolean).join(" · "), menge: t, einheit: t > 1 ? "Abende" : "Abend", preis: pk.preis }); }
     }
     // Kits
     D.extras.filter(function (e) { return e.typ === "Kit"; }).forEach(function (e) {
@@ -457,7 +463,7 @@ function positionen() {
     });
     // Teile, gleiche Modelle zusammengefasst
     var gruppen = {}, reihe = [];
-    D.extras.filter(function (e) { return e.typ === "Teil"; }).forEach(function (e) {
+    D.extras.filter(function (e) { return e.typ === "Teil" && !imPaket(); }).forEach(function (e) {
       var x = teil(e.key); if (!x) return;
       var p = preisVon("Teil", x.id) || 0, g = x.bez + "|" + x.her + "|" + x.mod + "|" + p;
       if (!gruppen[g]) { gruppen[g] = { text: x.bez, detail: [[x.her, x.mod].filter(Boolean).join(" "), tageText].filter(Boolean).join(" · "), menge: 0, einheit: "Stk.", preis: rnd(p * faktor) }; reihe.push(gruppen[g]); }
@@ -619,7 +625,8 @@ function vNeu() {
       var name, p;
       if (e.typ === "Kit") { var k = kit(e.key); name = k ? "Kit: " + k.name : e.key; p = preisVon("Kit", e.key); }
       else { var t = teil(e.key); name = t ? t.bez + (t.mod ? " " + t.mod : "") : "#" + e.key; p = preisVon("Teil", e.key); }
-      return '<div class="cell"><span class="idtag">' + (e.typ === "Teil" ? ("00" + e.key).slice(-3) : "Kit") + '</span><span class="body"><div class="t">' + esc(name) + '</div><div class="s">' + (p ? eur(p) + " / Tag" : '<span class="st-offen">Preis fehlt</span>') + "</div></span>" +
+      var inkl = e.typ === "Teil" && imPaket();
+      return '<div class="cell"><span class="idtag">' + (e.typ === "Teil" ? ("00" + e.key).slice(-3) : "Kit") + '</span><span class="body"><div class="t">' + esc(name) + '</div><div class="s">' + (inkl ? "im Paket enthalten" : p ? eur(p) + " / Tag" : '<span class="st-offen">Preis fehlt</span>') + "</div></span>" +
         (e.typ === "Kit" ? '<span class="step"><button data-act="exn" data-i="' + i + '" data-d="-1">−</button>' + (e.n || 1) + '<button data-act="exn" data-i="' + i + '" data-d="1">+</button></span>' : '<button class="rm" data-act="exrm" data-i="' + i + '">' + IC.x + "</button>") + "</div>";
     }).join("");
     h += '<div class="sect"><div class="sect-h"><span>' + (D.art === "Vermietung" ? "Mietgegenstände" : "Zusätzliche Technik") + '</span></div><div class="group">' + ex +
@@ -627,7 +634,7 @@ function vNeu() {
     h += '<div class="sect"><div class="sect-h"><span>Arbeit und Fahrt</span></div><div class="group">' +
       '<div class="kv"><span class="k">Arbeitszeit</span><input data-f="stunden" inputmode="decimal" value="' + esc(D.stunden) + '" placeholder="0 Std. × ' + eur(s.stundensatz) + '"></div>' +
       '<div class="kv"><span class="k">Strecke einfach</span><input data-f="km" inputmode="decimal" value="' + esc(D.km) + '" placeholder="0 km × 2 × ' + eur(s.kmPreis) + '"></div></div>' +
-      (D.vorschlag ? '<div class="hint">Vorschlag aus dem Termin: ' + D.vorschlag.auf + " Std. Auf- und Abbau plus " + D.vorschlag.betreuung + " Std. Betreuung. Bitte an deinen Abend anpassen." + (D.vorschlag.rest ? " " + D.vorschlag.rest + " Kabel und Kleinteile sind im Gerätepreis enthalten." : "") + "</div>" : "") + "</div>";
+      (imPaket() && D.extras.length ? '<div class="hint">Die Technik aus dem Termin ist im Paket enthalten und steht auf dem Beleg als Liste beim Paket. Arbeitszeit ist im Paket schon drin, hier nur eintragen, wenn es mehr Aufwand ist als sonst.</div>' : "") + "</div>";
   }
   h += '<div class="sect"><div class="sect-h"><span>Freie Positionen</span></div><div class="group">' +
     D.frei.map(function (x, i) {
@@ -989,8 +996,11 @@ function terminUebernehmen() {
   D = neuerEntwurf();
   D.art = "Veranstaltung"; D.von = t.v || ""; D.bis = t.b && t.b !== t.v ? t.b : "";
   D.extras = geraete; D.notiz = t.n ? "Veranstaltung: " + t.n : "";
-  var auf = Math.min(6, Math.max(2, Math.round(geraete.length / 8 + 1)));
-  D.stunden = String(auf + 5); D.vorschlag = { auf: auf, betreuung: 5, termin: t.n || "", rest: rest };
+  var namen = ((ST.data && ST.data.pakete) || []).map(function (p) { return p.name; });
+  var gross = geraete.length > 12 || ids.some(function (id) { var x = teil(id); return x && /Moving Head|Traverse|Subwoofer/.test(x.bez); });
+  var wahl = gross ? ["Rundum", "Komplett"] : ["Kompakt", "Halb"];
+  D.paket = wahl.filter(function (n) { return namen.indexOf(n) >= 0; })[0] || "";
+  D.vorschlag = { paket: D.paket, rest: rest };
   saveDraft(); ST.tab = "neu"; render();
   toast(geraete.length + " Geräte aus \"" + (t.n || "Termin") + "\" übernommen");
 }
