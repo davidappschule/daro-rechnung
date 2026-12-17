@@ -442,6 +442,7 @@ function vorschlagUebernehmen() {
 function kit(key) { return ((ST.data && ST.data.kits) || []).filter(function (k) { return k.key === key; })[0]; }
 function paket(name) { return ((ST.data && ST.data.pakete) || []).filter(function (p) { return p.name === name; })[0]; }
 
+function inklStunden() { var v = set().paketStunden; return v === "" || v == null ? 8 : num(v); }
 function imPaket() { return D.art === "Veranstaltung" && !!D.paket && !!paket(D.paket); }
 function technikText() {
   var g = {}, o = [];
@@ -473,9 +474,9 @@ function positionen() {
     });
     pos = pos.concat(reihe);
     var h = num(D.stunden);
-    if (h > 0) pos.push(imPaket()
-      ? { text: "Zusätzliche Arbeitszeit", detail: "Über den Paketumfang hinaus", menge: h, einheit: "Std.", preis: num(s.stundensatz) }
-      : { text: "Arbeitszeit", detail: D.art === "Veranstaltung" ? "Aufbau, Betreuung, Abbau" : "Aufbau und Abbau", menge: h, einheit: "Std.", preis: num(s.stundensatz) });
+    var inkl = inklStunden();
+    if (imPaket()) { if (h > inkl) pos.push({ text: "Zusätzliche Arbeitszeit", detail: "Im Paket sind " + inkl + " Std. enthalten, insgesamt " + String(h).replace(".", ",") + " Std.", menge: rnd(h - inkl), einheit: "Std.", preis: num(s.stundensatz) }); }
+    else if (h > 0) pos.push({ text: "Arbeitszeit", detail: D.art === "Veranstaltung" ? "Aufbau, Betreuung, Abbau" : "Aufbau und Abbau", menge: h, einheit: "Std.", preis: num(s.stundensatz) });
     var km = num(D.km);
     if (km > 0) pos.push({ text: D.art === "Veranstaltung" ? "Anfahrt" : "Lieferung und Abholung", detail: "Hin- und Rückfahrt, je " + String(km).replace(".", ",") + " km", menge: rnd(km * 2), einheit: "km", preis: num(s.kmPreis) });
   }
@@ -636,9 +637,9 @@ function vNeu() {
     h += '<div class="sect"><div class="sect-h"><span>' + (D.art === "Vermietung" ? "Mietgegenstände" : "Zusätzliche Technik") + '</span></div><div class="group">' + ex +
       '<button class="cell link" data-act="picker">Kits und Teile hinzufügen</button></div></div>';
     h += '<div class="sect"><div class="sect-h"><span>Arbeit und Fahrt</span></div><div class="group">' +
-      '<div class="kv"><span class="k">' + (imPaket() ? "Extra-Stunden" : "Arbeitszeit") + '</span><input data-f="stunden" inputmode="decimal" value="' + esc(D.stunden) + '" placeholder="0 Std. × ' + eur(s.stundensatz) + '"></div>' +
+      '<div class="kv"><span class="k">' + (imPaket() ? "Stunden vor Ort" : "Arbeitszeit") + '</span><input data-f="stunden" inputmode="decimal" value="' + esc(D.stunden) + '" placeholder="' + (imPaket() ? inklStunden() + " Std. im Paket" : "0 Std. × " + eur(s.stundensatz)) + '"></div>' +
       '<div class="kv"><span class="k">Strecke einfach</span><input data-f="km" inputmode="decimal" value="' + esc(D.km) + '" placeholder="0 km × 2 × ' + eur(s.kmPreis) + '"></div></div>' +
-      (imPaket() ? (D.extras.length ? "<div class=\"hint\">Die Technik aus dem Termin ist im Paket enthalten und steht auf dem Beleg als Liste beim Paket.</div>" : "") + '<div class="hint">Aufbau, Betreuung und Abbau sind im Paket schon drin. Extra-Stunden nur eintragen, wenn es deutlich mehr Aufwand ist.</div>' : "") + "</div>";
+      (imPaket() ? (D.extras.length ? "<div class=\"hint\">Die Technik aus dem Termin ist im Paket enthalten und steht auf dem Beleg als Liste beim Paket.</div>" : "") + '<div class="hint">Im Paket sind ' + inklStunden() + ' Std. Aufbau, Betreuung und Abbau drin. Trag hier die Stunden insgesamt ein, alles darüber kostet ' + eur(s.stundensatz) + ' pro Stunde extra.</div>' : "") + "</div>";
   }
   h += '<div class="sect"><div class="sect-h"><span>Freie Positionen</span></div><div class="group">' +
     D.frei.map(function (x, i) {
@@ -737,7 +738,7 @@ var FELDER = [
   ["Absender", [["name", "Name"], ["firma", "Auftrittsname"], ["zusatz", "Unterzeile"], ["strasse", "Straße"], ["ort", "PLZ und Ort"], ["telefon", "Telefon"], ["email", "E-Mail"], ["web", "Webseite"]]],
   ["Steuer", [["steuernr", "Steuernummer"]]],
   ["Bank (nur für Überweisung)", [["iban", "IBAN"], ["bic", "BIC"], ["bank", "Bank"]]],
-  ["Preisregeln", [["stundensatz", "Stundensatz €"], ["kmPreis", "€ pro km"], ["folgetag", "Ab Tag 2 in %"], ["zahlungsziel", "Zahlungsziel Tage"], ["angebotGueltig", "Angebot gültig Tage"]]]
+  ["Preisregeln", [["stundensatz", "Stundensatz €"], ["paketStunden", "Std. im Paket"], ["kmPreis", "€ pro km"], ["folgetag", "Ab Tag 2 in %"], ["zahlungsziel", "Zahlungsziel Tage"], ["angebotGueltig", "Angebot gültig Tage"]]]
 ];
 function vEinst() {
   var s = set();
@@ -856,7 +857,7 @@ document.addEventListener("click", function (ev) {
     case "beleg": ST.layer = "beleg"; openLayer(vBeleg(d.nr)); pdfBereit().catch(function () {}); break;
     case "close": case "bg": closeLayer(); if (ST.tab === "neu") render(); break;
     case "art": D.art = d.a; saveDraft(); render(); break;
-    case "paket": D.paket = d.p; if (d.p) D.stunden = ""; saveDraft(); render(); break;
+    case "paket": D.paket = d.p; saveDraft(); render(); break;
     case "reset": if (confirm("Alle Eingaben löschen?")) { D = neuerEntwurf(); saveDraft(); render(); } break;
     case "picker": ST.q = ""; ST.layer = "picker"; openLayer(vPicker()); break;
     case "pick":
@@ -922,7 +923,8 @@ document.addEventListener("click", function (ev) {
       var o = {};
       document.querySelectorAll("[data-s]").forEach(function (inp) {
         var k = inp.dataset.s, v = inp.value.trim();
-        o[k] = ["stundensatz", "kmPreis", "folgetag", "zahlungsziel", "angebotGueltig"].indexOf(k) >= 0 ? num(v) : v;
+        if (k === "paketStunden" && v === "") { o[k] = 8; return; }
+        o[k] = ["stundensatz", "paketStunden", "kmPreis", "folgetag", "zahlungsziel", "angebotGueltig"].indexOf(k) >= 0 ? num(v) : v;
       });
       // Ungültige Felder werden nicht gespeichert, alles andere schon
       var weg = [];
