@@ -261,7 +261,13 @@ var PE = {}; // geänderte Preise, noch nicht gespeichert
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 function eur(x) { return (Number(x) || 0).toLocaleString("de-DE", { style: "currency", currency: "EUR" }); }
 function rnd(x) { return Math.round(x * 100) / 100; }
-function num(v) { var n = parseFloat(String(v == null ? "" : v).replace(",", ".")); return isNaN(n) ? 0 : n; }
+// Deutsche Schreibweise: 1.200 und 1.200,50 sind Tausender, 7,90 und 7.90 sind Kommazahlen
+function num(v) {
+  if (typeof v === "number") return isNaN(v) ? 0 : v;
+  var s = String(v == null ? "" : v).replace(/[\s€]/g, "");
+  if (s.indexOf(",") >= 0 || /^-?[1-9]\d{0,2}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
+  var n = parseFloat(s); return isNaN(n) ? 0 : n;
+}
 function today() { var d = new Date(), p = function (n) { return ("0" + n).slice(-2); }; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); }
 function de(iso) { if (!iso) return ""; var p = String(iso).split("-"); return p.length === 3 ? p[2] + "." + p[1] + "." + p[0] : iso; }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
@@ -444,10 +450,12 @@ function paket(name) { return ((ST.data && ST.data.pakete) || []).filter(functio
 
 function inklStunden() { var v = set().paketStunden; return v === "" || v == null ? 8 : num(v); }
 function imPaket() { return D.art === "Veranstaltung" && !!D.paket && !!paket(D.paket); }
+// Interne Zusätze aus dem Lager gehören nicht auf den Beleg für den Kunden
+function kundenName(s) { return String(s || "").replace(/ \((die normalen|Lautsprecher|Amazon Par|Eigenbau|kleine Kuppelform, nicht DMX)\)/g, ""); }
 function technikText() {
   var g = {}, o = [];
-  D.extras.filter(function (e) { return e.typ === "Teil"; }).forEach(function (e) { var x = teil(e.key); if (!x) return; if (!g[x.bez]) { g[x.bez] = 0; o.push(x.bez); } g[x.bez]++; });
-  return o.map(function (b) { return g[b] + "× " + b.replace(/ \(die normalen\)| \(Lautsprecher\)/, ""); }).join(", ");
+  D.extras.filter(function (e) { return e.typ === "Teil"; }).forEach(function (e) { var x = teil(e.key); if (!x) return; var b = kundenName(x.bez); if (!g[b]) { g[b] = 0; o.push(b); } g[b]++; });
+  return o.map(function (b) { return g[b] + "× " + b; }).join(", ");
 }
 function positionen() {
   var s = set(), pos = [];
@@ -462,20 +470,20 @@ function positionen() {
     // Kits
     D.extras.filter(function (e) { return e.typ === "Kit"; }).forEach(function (e) {
       var k = kit(e.key); if (!k) return;
-      pos.push({ text: k.name, detail: [k.inhalt, tageText].filter(Boolean).join(" · "), menge: e.n || 1, einheit: "Stk.", preis: rnd((preisVon("Kit", k.key) || 0) * faktor) });
+      pos.push({ text: k.name, detail: [kundenName(k.inhalt), tageText].filter(Boolean).join(" · "), menge: e.n || 1, einheit: "Stk.", preis: rnd((preisVon("Kit", k.key) || 0) * faktor) });
     });
     // Teile, gleiche Modelle zusammengefasst
     var gruppen = {}, reihe = [];
     D.extras.filter(function (e) { return e.typ === "Teil" && !imPaket(); }).forEach(function (e) {
       var x = teil(e.key); if (!x) return;
       var p = preisVon("Teil", x.id) || 0, g = x.bez + "|" + x.her + "|" + x.mod + "|" + p;
-      if (!gruppen[g]) { gruppen[g] = { text: x.bez, detail: [[x.her, x.mod].filter(Boolean).join(" "), tageText].filter(Boolean).join(" · "), menge: 0, einheit: "Stk.", preis: rnd(p * faktor) }; reihe.push(gruppen[g]); }
+      if (!gruppen[g]) { gruppen[g] = { text: kundenName(x.bez), detail: [[x.her, x.mod].filter(Boolean).join(" "), tageText].filter(Boolean).join(" · "), menge: 0, einheit: "Stk.", preis: rnd(p * faktor) }; reihe.push(gruppen[g]); }
       gruppen[g].menge += 1;
     });
     pos = pos.concat(reihe);
     var h = num(D.stunden);
-    var inkl = inklStunden();
-    if (imPaket()) { if (h > inkl) pos.push({ text: "Zusätzliche Arbeitszeit", detail: "Im Paket sind " + inkl + " Std. enthalten, insgesamt " + String(h).replace(".", ",") + " Std.", menge: rnd(h - inkl), einheit: "Std.", preis: num(s.stundensatz) }); }
+    var inkl = inklStunden() * t; // die Stunden sind pro Abend im Paket
+    if (imPaket()) { if (h > inkl) pos.push({ text: "Zusätzliche Arbeitszeit", detail: "Im Paket sind " + String(inkl).replace(".", ",") + " Std. enthalten, insgesamt " + String(h).replace(".", ",") + " Std.", menge: rnd(h - inkl), einheit: "Std.", preis: num(s.stundensatz) }); }
     else if (h > 0) pos.push({ text: "Arbeitszeit", detail: D.art === "Veranstaltung" ? "Aufbau, Betreuung, Abbau" : "Aufbau und Abbau", menge: h, einheit: "Std.", preis: num(s.stundensatz) });
     var km = num(D.km);
     if (km > 0) pos.push({ text: D.art === "Veranstaltung" ? "Anfahrt" : "Lieferung und Abholung", detail: "Hin- und Rückfahrt, je " + String(km).replace(".", ",") + " km", menge: rnd(km * 2), einheit: "km", preis: num(s.kmPreis) });
@@ -530,9 +538,10 @@ function vLogin() {
 /* ---------- Belege ---------- */
 function vBelege() {
   var B = (ST.data.belege || []).slice().reverse(), jahr = String(new Date().getFullYear());
-  var umsatz = rnd(B.filter(function (b) { return (b.typ === "Rechnung" || b.typ === "Storno") && b.datum.slice(0, 4) === jahr; }).reduce(function (s, b) { return s + b.betrag; }, 0));
-  var offen = B.filter(function (b) { return b.typ === "Rechnung" && b.status === "offen"; });
-  var offenA = B.filter(function (b) { return b.typ === "Angebot" && b.status === "offen"; });
+  var Z = ST.data.echt ? B.filter(function (b) { return !(b.d && b.d.test); }) : B; // Testbelege zählen im Echtbetrieb nicht mit
+  var umsatz = rnd(Z.filter(function (b) { return (b.typ === "Rechnung" || b.typ === "Storno") && b.datum.slice(0, 4) === jahr; }).reduce(function (s, b) { return s + b.betrag; }, 0));
+  var offen = Z.filter(function (b) { return b.typ === "Rechnung" && b.status === "offen"; });
+  var offenA = Z.filter(function (b) { return b.typ === "Angebot" && b.status === "offen"; });
   var pct = Math.min(100, umsatz / 25000 * 100);
   var F = { alle: function () { return true; }, an: function (b) { return b.typ === "Angebot"; }, re: function (b) { return b.typ !== "Angebot"; }, offen: function (b) { return b.status === "offen"; } };
   var q = ST.bq ? ST.bq.toLowerCase() : "";
@@ -611,7 +620,7 @@ function vNeu() {
     f("kunde", "Name", "", ' list="kl" autocomplete="off"') + '<datalist id="kl">' + Object.keys(kunden).map(function (k) { return '<option value="' + esc(k) + '">'; }).join("") + "</datalist>" +
     f("strasse", "Straße und Hausnummer") + f("ort", "PLZ und Ort") + f("kontakt", "Telefon oder E-Mail (nur intern)") + "</div></div>" +
     '<div class="hint">Ab 250 € muss die Anschrift auf die Rechnung.</div></div>';
-  h += '<div class="sect"><div class="sect-h"><span>' + (D.art === "Vermietung" ? "Mietzeitraum" : "Datum") + '</span><span>' + (tage() > 1 ? tage() + " Tage" : "") + '</span></div><div class="group"><div class="pad"><div class="row2">' +
+  h += '<div class="sect"><div class="sect-h"><span>' + (D.art === "Vermietung" ? "Mietzeitraum" : "Datum") + '</span><span id="tg">' + (tage() > 1 ? tage() + " Tage" : "") + '</span></div><div class="group"><div class="pad"><div class="row2">' +
     '<label class="lbl">' + (D.art === "Vermietung" ? "Von" : "Am") + f("von", "", "date") + '</label><label class="lbl">Bis (optional)' + f("bis", "", "date") + "</label></div></div></div></div>";
 
   if (D.fest) {
@@ -637,9 +646,9 @@ function vNeu() {
     h += '<div class="sect"><div class="sect-h"><span>' + (D.art === "Vermietung" ? "Mietgegenstände" : "Zusätzliche Technik") + '</span></div><div class="group">' + ex +
       '<button class="cell link" data-act="picker">Kits und Teile hinzufügen</button></div></div>';
     h += '<div class="sect"><div class="sect-h"><span>Arbeit und Fahrt</span></div><div class="group">' +
-      '<div class="kv"><span class="k">' + (imPaket() ? "Stunden vor Ort" : "Arbeitszeit") + '</span><input data-f="stunden" inputmode="decimal" value="' + esc(D.stunden) + '" placeholder="' + (imPaket() ? inklStunden() + " Std. im Paket" : "0 Std. × " + eur(s.stundensatz)) + '"></div>' +
+      '<div class="kv"><span class="k">' + (imPaket() ? "Stunden vor Ort" : "Arbeitszeit") + '</span><input data-f="stunden" inputmode="decimal" value="' + esc(D.stunden) + '" placeholder="' + (imPaket() ? inklStunden() * tage() + " Std. im Paket" : "0 Std. × " + eur(s.stundensatz)) + '"></div>' +
       '<div class="kv"><span class="k">Strecke einfach</span><input data-f="km" inputmode="decimal" value="' + esc(D.km) + '" placeholder="0 km × 2 × ' + eur(s.kmPreis) + '"></div></div>' +
-      (imPaket() ? (D.extras.length ? "<div class=\"hint\">Die Technik aus dem Termin ist im Paket enthalten und steht auf dem Beleg als Liste beim Paket.</div>" : "") + '<div class="hint">Im Paket sind ' + inklStunden() + ' Std. Aufbau, Betreuung und Abbau drin. Trag hier die Stunden insgesamt ein, alles darüber kostet ' + eur(s.stundensatz) + ' pro Stunde extra.</div>' : "") + "</div>";
+      (imPaket() ? (D.extras.length ? "<div class=\"hint\">Die Technik aus dem Termin ist im Paket enthalten und steht auf dem Beleg als Liste beim Paket.</div>" : "") + '<div class="hint">Im Paket sind ' + inklStunden() + ' Std. pro Abend für Aufbau, Betreuung und Abbau drin. Trag hier die Stunden insgesamt ein, alles darüber kostet ' + eur(s.stundensatz) + ' pro Stunde extra.</div>' : "") + "</div>";
   }
   h += '<div class="sect"><div class="sect-h"><span>Freie Positionen</span></div><div class="group">' +
     D.frei.map(function (x, i) {
@@ -773,6 +782,8 @@ function rLayer() {
   if (ST.layer === "picker") { var sc = document.querySelector(".sheet"), y = sc ? sc.scrollTop : 0; openLayer(vPicker()); document.querySelector(".sheet").scrollTop = y; }
 }
 
+// Vorschlag für "Erhalten am": Tag der Feier, aber nie in der Zukunft
+function zahltag() { var d = D.bis || D.von || today(); return d > today() ? today() : d; }
 function vZahlung(nr) {
   var b = nr ? ST.data.belege.filter(function (x) { return x.nr === nr; })[0] : null;
   var titel = nr ? "Zahlung erhalten" : "Rechnung erstellen";
@@ -782,7 +793,7 @@ function vZahlung(nr) {
     '<div class="sect" style="margin-top:8px"><div class="group">' + opts.map(function (o) {
       return '<button class="opt" data-act="zart" data-z="' + o[0] + '"><span style="width:20px;color:var(--accent)">' + (ST.zart === o[0] ? "✓" : "") + "</span>" + o[1] + "</button>";
     }).join("") + "</div></div>";
-  if (ST.zart !== "ueberweisung") h += '<div class="sect"><label class="lbl">Erhalten am<input class="field" type="date" id="zdat" value="' + (nr ? today() : (D.bis || D.von || today())) + '"></label></div>';
+  if (ST.zart !== "ueberweisung") h += '<div class="sect"><label class="lbl">Erhalten am<input class="field" type="date" id="zdat" value="' + (nr ? today() : zahltag()) + '"></label></div>';
   else if (!set().iban) h += '<div class="warn">Keine IBAN in den Einstellungen. Der Kunde weiß sonst nicht, wohin er überweisen soll.</div>';
   if (!nr) h += '<div class="sect"><div class="group">' + '<div class="kv"><span class="k">Kunde</span><span class="v">' + esc(D.kunde) + '</span></div><div class="kv"><span class="k">Betrag</span><span class="v money">' + eur(summe(positionen())) + "</span></div></div></div>" +
     '<div class="hint">Eine Rechnung kann danach nicht mehr geändert werden, nur storniert.</div>';
@@ -795,7 +806,13 @@ function belegLaden(b, fest) {
   var e = (b.d && b.d.entwurf) || {};
   D = Object.assign(neuerEntwurf(), e, { uid: uid(), bezug: "", fest: null });
   if (!e.kunde) { var a = (b.anschrift || "").split("\n"); D.kunde = b.kunde; D.strasse = a[0] || ""; D.ort = a.slice(1).join(" "); D.von = b.von; D.bis = b.bis; D.art = b.art || D.art; }
-  if (fest) { D.fest = b.pos.map(function (p) { return Object.assign({}, p); }); D.frei = []; D.bezug = b.nr; }
+  // Beleg kam selbst aus einem Angebot: freie Positionen von damals mitnehmen, sonst fehlen sie in der Kopie
+  if (!fest && e.fest) {
+    if (e.freiAlt) D.frei = e.freiAlt.concat(e.frei || []);
+    else { D.fest = b.pos.map(function (p) { return Object.assign({}, p); }); D.frei = []; }
+  }
+  D.freiAlt = null;
+  if (fest) { D.freiAlt = D.frei; D.fest = b.pos.map(function (p) { return Object.assign({}, p); }); D.frei = []; D.bezug = b.nr; }
   if (!e.extras && !fest) { D.fest = b.pos.map(function (p) { return Object.assign({}, p); }); D.frei = []; }
   saveDraft(); closeLayer(); ST.tab = "neu"; render(); window.scrollTo(0, 0);
 }
@@ -804,6 +821,7 @@ function erstellen(typ, zahlung) {
   var pos = positionen();
   if (!D.kunde.trim()) return toast("Kundenname fehlt");
   if (!D.von) return toast("Datum fehlt");
+  if (D.bis && D.bis < D.von) return toast("\"Bis\" liegt vor dem ersten Tag");
   if (!pos.length) return toast("Keine Leistungen");
   if (typ === "Rechnung" && summe(pos) > 250 && !anschrift()) return toast("Ab 250 € muss die Anschrift drauf");
   var entwurf = JSON.parse(JSON.stringify(D)); delete entwurf.uid;
@@ -870,7 +888,7 @@ document.addEventListener("click", function (ev) {
     case "frquick": D.frei.push({ text: d.x, menge: 1, preis: "" }); saveDraft(); render(); var fl = document.querySelectorAll('[data-k="preis"]'); if (fl.length) fl[fl.length - 1].focus(); break;
     case "frrm": D.frei.splice(Number(d.i), 1); saveDraft(); render(); break;
     case "rart": D.rabattArt = d.r; saveDraft(); render(); break;
-    case "neuberechnen": D.fest = null; saveDraft(); render(); break;
+    case "neuberechnen": D.fest = null; D.frei = (D.freiAlt || []).concat(D.frei); D.freiAlt = null; saveDraft(); render(); break;
     case "mk":
       if (d.t === "Angebot") erstellen("Angebot");
       else { ST.zart = "bar"; ST.layer = "zahlung"; openLayer(vZahlung()); }
@@ -917,6 +935,8 @@ document.addEventListener("click", function (ev) {
       aktion({ reset: "LÖSCHEN" }, "Alle Belege gelöscht").then(function () { render(); }).catch(function () {}); break;
     case "live":
       if (platzhalter()) return toast("Erst die echte Steuernummer eintragen");
+      var tests = (ST.data.belege || []).length;
+      if (tests && !confirm("Es gibt noch " + tests + (tests === 1 ? " Testbeleg" : " Testbelege") + ". Nach dem Start lassen sie sich nicht mehr löschen, und die Nummern zählen dahinter weiter.\nBesser vorher auf \"Alle Belege löschen\" tippen. Trotzdem starten?")) return;
       if (!confirm("Echtbetrieb starten?\nAb jetzt sind alle Belege gültig und können nicht mehr gelöscht werden.")) return;
       aktion({ live: true }, "Echtbetrieb läuft").then(function () { render(); }).catch(function () {}); break;
     case "ssave":
@@ -942,10 +962,11 @@ document.addEventListener("input", function (ev) {
     D[t.dataset.f] = t.value;
     if (t.dataset.f === "kunde") {
       var alt = (ST.data.belege || []).filter(function (b) { return b.kunde === t.value && b.anschrift; }).pop();
-      if (alt && !D.strasse && !D.ort) { var a = alt.anschrift.split("\n"); D.strasse = a[0] || ""; D.ort = a.slice(1).join(" "); if (alt.d && alt.d.kontakt) D.kontakt = alt.d.kontakt; saveDraft(); render(); return; }
+      if (alt && !D.strasse && !D.ort) { var a = alt.anschrift.split("\n"); D.strasse = a[0] || ""; D.ort = a.slice(1).join(" "); if (alt.d && alt.d.kontakt) D.kontakt = alt.d.kontakt;
+        // Nur die Felder füllen, nicht neu zeichnen: sonst verliert man beim Tippen den Cursor
+        ["strasse", "ort", "kontakt"].forEach(function (k) { var i = document.querySelector('[data-f="' + k + '"]'); if (i) i.value = D[k]; }); }
     }
     saveDraft();
-    if (t.dataset.f === "von" || t.dataset.f === "bis") { var sh = document.querySelector(".sect-h span:last-child"); }
     var s = document.getElementById("sum"); if (s) s.innerHTML = vSumme();
     return;
   }
@@ -963,7 +984,8 @@ document.addEventListener("input", function (ev) {
 });
 document.addEventListener("change", function (ev) {
   var f = ev.target.dataset.f;
-  if (f === "von" || f === "bis") render();
+  // Nicht neu zeichnen: beim Tippen am PC ist das Datum zwischendurch schon "gültig" (Jahr 0002) und der Cursor wäre weg
+  if (f === "von" || f === "bis") { var tg = document.getElementById("tg"); if (tg) tg.textContent = tage() > 1 && tage() < 400 ? tage() + " Tage" : ""; }
 });
 document.addEventListener("keydown", function (ev) {
   if (ev.key === "Enter" && ev.target.id === "pw") document.querySelector('[data-act="login"]').click();
@@ -992,6 +1014,11 @@ function terminLesen() {
 }
 // Alte Paketnamen (Komplett/Halb, 449/329) einmalig auf die Webseiten-Preise umstellen
 var paketeUmgestellt = false;
+// Erst den frischen Stand laden, dann den Termin übernehmen. Sonst fehlen Geräte, die gerade erst angelegt wurden.
+function terminHolen() {
+  if (terminLesen() && ST.token) toast("Termin wird geladen …");
+  return laden().then(paketeAnpassen).then(terminUebernehmen);
+}
 function paketeAnpassen() {
   if (paketeUmgestellt || !ST.token || !ST.data || !ST.data.pakete) return Promise.resolve();
   var alt = ST.data.pakete.some(function (p) { return VORSCHLAG.paketAlt[p.name]; });
@@ -1020,11 +1047,10 @@ function terminUebernehmen() {
   saveDraft(); ST.tab = "neu"; render();
   toast(geraete.length + " Geräte aus \"" + (t.n || "Termin") + "\" übernommen");
 }
-window.addEventListener("hashchange", function () { terminUebernehmen(); });
+window.addEventListener("hashchange", function () { terminHolen(); });
 
 render();
-if (ST.token) laden().then(paketeAnpassen).then(terminUebernehmen); else checkPw();
-terminUebernehmen();
+if (ST.token) terminHolen(); else checkPw();
 document.addEventListener("visibilitychange", function () { if (!document.hidden && ST.token && !ST.busy && !ST.layer) laden(); });
 </script>
 </body>
