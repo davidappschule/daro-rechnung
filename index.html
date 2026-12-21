@@ -407,7 +407,7 @@ function pdfBereit() {
       s.onerror = function () { nein(new Error("PDF-Werkzeug konnte nicht geladen werden")); }; document.head.appendChild(s);
     });
   }
-  pdfLib = lade("jspdf.min.js?v=421").then(function () { return lade("beleg.js?v=4"); }).catch(function (e) { pdfLib = null; throw e; });
+  pdfLib = lade("jspdf.min.js?v=421").then(function () { return lade("beleg.js?v=5"); }).catch(function (e) { pdfLib = null; throw e; });
   return pdfLib;
 }
 /* Ältere Belege haben noch keinen Schnappschuss der Absenderdaten */

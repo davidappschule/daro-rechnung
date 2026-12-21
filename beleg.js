@@ -87,12 +87,12 @@
     function Ln(x1, y1, x2, y2, w, color) { ops.push({ t: "line", x1: x1, y1: y1, x2: x2, y2: y2, w: w || 0.2, color: color || LIGHT }); }
     function Rect(x, y, w, h, fill, stroke) { ops.push({ t: "rect", x: x, y: y, w: w, h: h, fill: fill || null, stroke: stroke || null }); }
 
-    function logo(x, y, size) { // rechtsbündig bis x
-      var w1 = width("Da", size, true), w2 = width("Ro", size, true), w3 = width(" VT", size, true);
+    function logo(x, y, size, lang) { // rechtsbündig bis x. lang = "Veranstaltungstechnik" steht darunter, dann ohne "VT" (wäre doppelt)
+      var w1 = width("Da", size, true), w2 = width("Ro", size, true), w3 = lang ? 0 : width(" VT", size, true);
       var x0 = x - (w1 + w2 + w3);
       T(x0, y, "Da", size, { bold: true });
       T(x0 + w1, y, "Ro", size, { bold: true, color: GOLD });
-      T(x0 + w1 + w2, y, " VT", size, { bold: true });
+      if (!lang) T(x0 + w1 + w2, y, " VT", size, { bold: true });
     }
 
     function neueSeite() {
@@ -105,7 +105,7 @@
 
     // Schriftzug hochkant am rechten Rand, hellgrau, von unten nach oben über die ganze Seite
     function rand() {
-      var t = "DaRo VT  VERANSTALTUNGSTECHNIK", von = 283, bis = 14, hoehe = von - bis;
+      var t = "DaRo VERANSTALTUNGSTECHNIK", von = 283, bis = 14, hoehe = von - bis;
       var g = 54; g = g * hoehe / width(t, g, true);
       ops.push({ t: "text", x: 207, y: von, s: t, size: g, bold: true, color: "#e9e6e1", align: "left", winkel: 90 });
     }
@@ -114,7 +114,7 @@
       var y = 275;
       Ln(L, y, R, y, 0.2, LIGHT);
       var s = 7.2, lh = 3.3, y0 = y + 4.2;
-      var c1 = [set.name, [set.firma, set.zusatz].filter(Boolean).join(" "), set.strasse, set.ort];
+      var c1 = [set.name, [/^Veranstaltungstechnik/.test(set.zusatz || "") ? String(set.firma || "").replace(/ VT$/, "") : set.firma, set.zusatz].filter(Boolean).join(" "), set.strasse, set.ort];
       var c2 = ["Telefon " + (set.telefon || ""), set.email, set.web];
       var c3 = ["Steuernummer", set.steuernr || "", "Kleinunternehmer § 19 UStG"];
       var c4 = set.iban ? ["IBAN " + set.iban, set.bic ? "BIC " + set.bic : "", set.bank || "", "Inhaber " + (set.name || "")] : [];
@@ -126,7 +126,7 @@
     neueSeite();
 
     // ---------- Kopf ----------
-    logo(R, 27, 22);
+    logo(R, 27, 24, true);
     T(R, 32.5, set.zusatz || "Veranstaltungstechnik", 9, { color: GREY, align: "right" });
 
     // Rücksendeangabe und Anschrift (Anschriftfeld 20 mm von links, 45 mm von oben)

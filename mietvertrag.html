@@ -174,7 +174,7 @@ function bauePDF(c) {
   var L = 22, R = 188, W = R - L, y = 22, page = 1;
   // Schriftzug hochkant am rechten Rand, wie auf den Belegen
   function rand() {
-    var t = "DaRo VT  VERANSTALTUNGSTECHNIK", g = 54;
+    var t = "DaRo VERANSTALTUNGSTECHNIK", g = 54;
     d.setFont("helvetica", "bold"); d.setFontSize(g); g = g * 269 / d.getTextWidth(t); d.setFontSize(g);
     d.setTextColor(233, 230, 225); d.text(t, 207, 283, { angle: 90 }); d.setTextColor(0);
   }
@@ -245,7 +245,9 @@ function bauePDF(c) {
   par("§ 7 Haftung", ["Der Mieter haftet für Verlust, Diebstahl und Beschädigung der Technik von der Übergabe bis zur Rückgabe, auch ohne eigenes Verschulden. Bei Verlust oder Totalschaden zahlt er den Wiederbeschaffungswert, bei Beschädigung die Reparaturkosten, höchstens den Wiederbeschaffungswert. Der Mieter ersetzt auch Schäden an Verbrauchsmaterial wie Nebelfluid, wenn es verbraucht oder verschüttet wurde.",
     "Der Vermieter haftet nicht für Schäden, die bei der Nutzung der Technik entstehen, außer bei Vorsatz und grober Fahrlässigkeit und bei Verletzung von Leben, Körper und Gesundheit. Der Mieter ist für den sicheren Betrieb während der Mietzeit selbst verantwortlich."]);
   par("§ 8 Rückgabe", "Der Mieter gibt die Technik vollständig, sauber und gut verpackt zurück. Fehlende oder beschädigte Teile werden auf seine Kosten ersetzt oder repariert. Bei starker Verschmutzung kann der Vermieter die Reinigungskosten berechnen.");
-  par("§ 9 Rücktritt", "Sagt der Mieter bis 3 Tage vor der Abholung ab, entstehen keine Kosten. Danach kann der Vermieter die halbe Miete verlangen, es sei denn, die Technik konnte anderweitig vermietet werden.");
+  par("§ 9 Absage durch den Mieter", ["Der Mieter kann jederzeit absagen. Dann zahlt er vom vereinbarten Mietpreis:",
+    "bis 30 Tage vor der Abholung: nichts\n29 bis 8 Tage vorher: 25 %\n7 bis 2 Tage vorher: 50 %\nab 1 Tag vorher oder bei Nichtabholung: 80 %",
+    "Dem Mieter bleibt der Nachweis vorbehalten, dass dem Vermieter kein oder ein geringerer Schaden entstanden ist. Kann die Technik für die Zeit anderweitig vermietet werden, wird das angerechnet. Eine schon gezahlte Kaution wird vollständig zurückgezahlt. Ein gesetzliches Widerrufsrecht bleibt unberührt."]);
   par("§ 10 Schlussbestimmungen", "Änderungen und Ergänzungen bedürfen der Textform. Ist eine Bestimmung unwirksam, bleibt der übrige Vertrag wirksam. Es gilt deutsches Recht.");
   if (c.notiz) par("Besondere Vereinbarungen", c.notiz);
 
