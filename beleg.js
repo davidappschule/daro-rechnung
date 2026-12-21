@@ -63,11 +63,22 @@
     return out;
   }
 
+  // Zahlungsbedingung auf dem Angebot: Standard, nach der Veranstaltung oder eigener Text
+  function zahlText(b, ew, set) {
+    if (ew.zahlweise === "eigen" && String(ew.zahltext || "").trim()) return String(ew.zahltext).trim();
+    if (!ew.zahlweise) return b.art === "Vermietung" ? "Die Zahlung erfolgt bei Rückgabe der Technik, bar oder per Überweisung." : "Die Zahlung erfolgt nach der Veranstaltung, bar oder per Überweisung."; // Belege von vor dem 21.12.2026
+    if (b.art === "Vermietung") return "Die Zahlung erfolgt bei Abholung der Technik, bar oder per Überweisung.";
+    if (ew.zahlweise === "nachher") return "Die Zahlung erfolgt nach der Veranstaltung, bar oder per Überweisung.";
+    return "Die Zahlung erfolgt innerhalb von " + (Number(set.zahlungsziel) || 14) + " Tagen nach Erhalt der Rechnung, spätestens 7 Tage vor der Veranstaltung.";
+  }
+
   /** b = Beleg aus der App (nr, typ, datum, von, bis, kunde, anschrift, pos, betrag, bezug, d:{set, zahlung, notiz, gueltig, faellig, grund, origDatum, test})
       opts = { vorschau: true } für die Vorschau vor dem Erstellen */
   function layout(b, opts) {
     opts = opts || {};
     var set = (b.d && b.d.set) || {}, d = b.d || {};
+    var ew = d.entwurf || {}, du = ew.anrede === "du" || d.anrede === "du";
+    var faellig = ew.faellig || d.faellig || "";
     var pages = [], ops;
     var titel = b.typ === "Storno" ? "Stornorechnung" : b.typ;
     var nrText = b.nr || "wird beim Erstellen vergeben";
@@ -88,7 +99,15 @@
       ops = []; pages.push(ops);
       // Falz- und Lochmarken
       Ln(4, 105, 8, 105, 0.2, "#9a9488"); Ln(4, 210, 8, 210, 0.2, "#9a9488"); Ln(4, 148.5, 10, 148.5, 0.2, "#9a9488");
+      rand();
       fuss();
+    }
+
+    // Schriftzug hochkant am rechten Rand, hellgrau, von unten nach oben über die ganze Seite
+    function rand() {
+      var t = "DaRo VT  VERANSTALTUNGSTECHNIK", von = 283, bis = 14, hoehe = von - bis;
+      var g = 54; g = g * hoehe / width(t, g, true);
+      ops.push({ t: "text", x: 207, y: von, s: t, size: g, bold: true, color: "#e9e6e1", align: "left", winkel: 90 });
     }
 
     function fuss() {
@@ -125,7 +144,7 @@
     info.push([b.typ === "Angebot" ? "Datum" : "Rechnungsdatum", de(b.datum)]);
     if (b.typ !== "Storno") info.push([b.bis && b.bis !== b.von ? "Leistungszeitraum" : "Leistungsdatum", de(b.von) + (b.bis && b.bis !== b.von ? " bis " + de(b.bis) : "")]);
     if (b.typ === "Angebot" && d.gueltig) info.push(["Gültig bis", de(d.gueltig)]);
-    if (b.typ === "Rechnung" && d.faellig) info.push(["Fällig am", de(d.faellig)]);
+    if (b.typ === "Rechnung" && faellig && !/^(bar|erhalten)$/.test((d.zahlung || {}).art)) info.push(["Fällig am", de(faellig)]);
     if (b.typ === "Storno") info.push(["Zu Rechnung", (b.bezug || "") + (d.origDatum ? " vom " + de(d.origDatum) : "")]);
     info.push(["", ""]);
     info.push(["Ansprechpartner", set.name]);
@@ -151,10 +170,10 @@
 
     // Einleitung
     var vor;
-    if (b.typ === "Angebot") vor = "vielen Dank für Ihre Anfrage. Gerne biete ich Ihnen folgende Leistungen an:";
-    else if (b.typ === "Rechnung") vor = "vielen Dank für Ihren Auftrag. Für meine Leistungen berechne ich Ihnen:";
+    if (b.typ === "Angebot") vor = du ? "danke für deine Anfrage. Ich biete dir gerne folgende Leistungen an:" : "vielen Dank für Ihre Anfrage. Gerne biete ich Ihnen folgende Leistungen an:";
+    else if (b.typ === "Rechnung") vor = du ? "danke für deinen Auftrag. Für meine Leistungen berechne ich dir:" : "vielen Dank für Ihren Auftrag. Für meine Leistungen berechne ich Ihnen:";
     else vor = "hiermit storniere ich die Rechnung " + (b.bezug || "") + (d.origDatum ? " vom " + de(d.origDatum) : "") + " vollständig." + (d.grund ? " Grund: " + d.grund : "");
-    T(L, y, "Guten Tag,", 10); y += 5;
+    T(L, y, du && b.kunde ? "Hallo " + String(b.kunde).trim().slice(0, 60) + "," : "Guten Tag,", 10); y += 5;
     wrap(vor, 10, false, R - L).forEach(function (z) { T(L, y, z, 10); y += 5; });
     y += 4;
 
@@ -198,14 +217,14 @@
     schluss.push({ s: "Umsatzsteuerfreie Leistung gemäß § 19 Abs. 1 UStG (Kleinunternehmer). Es wird keine Umsatzsteuer berechnet.", size: 9 });
     var z = d.zahlung || {};
     if (b.typ === "Angebot") {
-      schluss.push({ s: b.art === "Vermietung" ? "Die Zahlung erfolgt bei Rückgabe der Technik, bar oder per Überweisung." : "Die Zahlung erfolgt nach der Veranstaltung, bar oder per Überweisung." });
-      schluss.push({ s: "Ich freue mich auf Ihre Rückmeldung." });
+      schluss.push({ s: zahlText(b, ew, set) });
+      schluss.push({ s: du ? "Ich freue mich auf deine Rückmeldung." : "Ich freue mich auf Ihre Rückmeldung." });
     } else if (b.typ === "Rechnung") {
       if (z.art === "bar") schluss.push({ s: "Betrag dankend in bar erhalten am " + de(z.datum || b.datum) + "." });
       else if (z.art === "erhalten") schluss.push({ s: "Betrag dankend per Überweisung erhalten am " + de(z.datum || b.datum) + "." });
       else {
-        var bis = d.faellig || plusTage(b.datum, Number(set.zahlungsziel) || 14);
-        schluss.push({ s: "Bitte überweisen Sie den Betrag bis zum " + de(bis) + (set.iban ? " auf das unten genannte Konto." : ".") });
+        var bis = faellig || plusTage(b.datum, Number(set.zahlungsziel) || 14);
+        schluss.push({ s: (du ? "Bitte überweise den Betrag bis zum " : "Bitte überweisen Sie den Betrag bis zum ") + de(bis) + (set.iban ? " auf das unten genannte Konto." : ".") });
         schluss.push({ s: "Verwendungszweck: " + (b.nr || "Rechnungsnummer") });
       }
     }
@@ -229,7 +248,7 @@
     }
     schlussZeilen.forEach(function (e) { if (e.s) T(L, y, e.s, e.size, { color: e.size < 10 ? GREY : INK }); y += e.size < 5 ? 2 : 5; });
     y += 5;
-    T(L, y, "Mit freundlichen Grüßen", 10); y += 6;
+    T(L, y, du ? "Viele Grüße" : "Mit freundlichen Grüßen", 10); y += 6;
     T(L, y, set.name || "", 10);
 
     // Seitenzahlen
@@ -251,7 +270,7 @@
         if (o.t === "text") {
           pdf.setFont("helvetica", o.bold ? "bold" : "normal"); pdf.setFontSize(o.size);
           var c = hex(o.color); pdf.setTextColor(c[0], c[1], c[2]);
-          pdf.text(o.s, o.x, o.y, { align: o.align });
+          pdf.text(o.s, o.x, o.y, o.winkel ? { angle: o.winkel } : { align: o.align });
         } else if (o.t === "line") {
           var lc = hex(o.color); pdf.setDrawColor(lc[0], lc[1], lc[2]); pdf.setLineWidth(o.w);
           pdf.line(o.x1, o.y1, o.x2, o.y2);
@@ -274,7 +293,7 @@
       ops.forEach(function (o) {
         if (o.t === "text") {
           var anchor = o.align === "right" ? "end" : o.align === "center" ? "middle" : "start";
-          h += '<text x="' + o.x.toFixed(2) + '" y="' + o.y.toFixed(2) + '" font-family="Helvetica, Arial, sans-serif" font-size="' + (o.size * PT).toFixed(3) +
+          h += '<text x="' + o.x.toFixed(2) + '" y="' + o.y.toFixed(2) + '"' + (o.winkel ? ' transform="rotate(-' + o.winkel + " " + o.x.toFixed(2) + " " + o.y.toFixed(2) + ')"' : "") + ' font-family="Helvetica, Arial, sans-serif" font-size="' + (o.size * PT).toFixed(3) +
             '" font-weight="' + (o.bold ? 700 : 400) + '" fill="' + o.color + '" text-anchor="' + anchor + '" xml:space="preserve">' + esc(o.s) + "</text>";
         } else if (o.t === "line") {
           h += '<line x1="' + o.x1 + '" y1="' + o.y1 + '" x2="' + o.x2 + '" y2="' + o.y2 + '" stroke="' + o.color + '" stroke-width="' + o.w + '"/>';

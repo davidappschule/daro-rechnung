@@ -227,6 +227,8 @@ a.btn,a.cell{text-decoration:none}
 .actions .act:disabled{opacity:.45}
 .mhead{padding:14px 18px 4px;font-size:13px;font-weight:600;color:var(--ink2);text-transform:uppercase;letter-spacing:.04em;display:flex;justify-content:space-between}
 .field.bad{border-color:var(--bad)}
+.st-überfällig,.st-abgelehnt{color:var(--bad)}.st-abgelaufen{color:var(--ink2)}
+.cell .zeile{flex:1;min-width:0;display:flex;align-items:center;gap:12px;text-align:left}
 .info{margin:12px 16px 0;padding:10px 14px;border-radius:var(--r);background:var(--accent-bg);color:var(--accent);font-size:14px}
 </style>
 </head>
@@ -279,7 +281,7 @@ function platzhalter() {
 }
 function steuernrForm(v) { v = String(v || "").trim(); return /^\d{2,3}\/\d{3,4}\/\d{4,5}$/.test(v) || /^\d{13}$/.test(v); }
 function toast(t) { var el = document.getElementById("toast"); el.innerHTML = '<div class="toast">' + esc(t) + "</div>"; clearTimeout(toast.t); toast.t = setTimeout(function () { el.innerHTML = ""; }, 2600); }
-function neuerEntwurf() { return { art: "Veranstaltung", kunde: "", strasse: "", ort: "", kontakt: "", von: "", bis: "", paket: "", stunden: "", km: "", extras: [], frei: [], rabattArt: "%", rabatt: "", rabattText: "", notiz: "", bezug: "", fest: null, uid: uid() }; }
+function neuerEntwurf() { return { art: "Veranstaltung", kunde: "", strasse: "", ort: "", kontakt: "", von: "", bis: "", paket: "", stunden: "", km: "", extras: [], frei: [], rabattArt: "%", rabatt: "", rabattText: "", notiz: "", bezug: "", fest: null, anrede: "sie", zahlweise: "std", zahltext: "", faellig: "", uid: uid() }; }
 function saveDraft() { ls("draft", D); }
 
 var IC = {
@@ -294,7 +296,8 @@ var IC = {
   share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M5 12v8h14v-8"/></svg>',
   down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg>'
 };
-var TABS = [["belege", "Belege", IC.doc], ["neu", "Neu", IC.plus], ["preise", "Preise", IC.tag], ["einst", "Einstellungen", IC.gear]];
+IC.steuer = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/></svg>';
+var TABS = [["belege", "Belege", IC.doc], ["neu", "Neu", IC.plus], ["steuer", "Steuer", IC.steuer], ["preise", "Preise", IC.tag], ["einst", "Mehr", IC.gear]];
 
 /* ---------- Server ---------- */
 function api(body) {
@@ -317,6 +320,7 @@ function laden() {
     var alt = JSON.stringify(ST.data); setData(d);
     var a = document.activeElement, tippt = a && /INPUT|TEXTAREA|SELECT/.test(a.tagName);
     if (JSON.stringify(ST.data) !== alt && !tippt && !ST.layer) render();
+    return nachtragen();
   })
     .catch(function (e) { if (ST.token) toast(navigator.onLine ? e.message : "Offline: zeige letzten Stand"); });
 }
@@ -328,6 +332,70 @@ function aktion(body, msg) {
     ST.busy = false; setData(d.data || d); if (msg) toast(msg); return d;
   }).catch(function (e) { ST.busy = false; renderBusy(); if (e.message !== "busy") toast(e.message); throw e; });
 }
+/* ---------- Testbelege ---------- */
+/* Testbelege liegen nur auf diesem Gerät. Sie kommen nie in die Google Tabelle und verbrauchen keine Nummer. */
+function tests() { return ls("tests") || []; }
+function serverBelege() { return (ST.data && ST.data.belege) || []; }
+function alleBelege() {
+  return serverBelege().concat(tests()).map(function (b, i) { return { b: b, i: i }; })
+    .sort(function (x, y) { return x.b.datum < y.b.datum ? 1 : x.b.datum > y.b.datum ? -1 : y.i - x.i; }).map(function (x) { return x.b; });
+}
+function istTest(b) { return !!(b && b.d && b.d.test); }
+function testAnlegen(b) {
+  var t = tests(), n = t.reduce(function (m, x) { return Math.max(m, Number(x.nr.slice(5)) || 0); }, 0) + 1;
+  b.nr = "TEST-" + ("00" + n).slice(-3); b.datum = today(); b.pdf = ""; b.lokal = true;
+  b.d = Object.assign({}, b.d, { test: true, set: JSON.parse(JSON.stringify(set())) });
+  t.push(b); ls("tests", t); return b;
+}
+function testAendern(nr, fn) { var t = tests(); t.forEach(function (x) { if (x.nr === nr) fn(x); }); ls("tests", t); }
+/* X in der Liste: Testbeleg weg */
+function testLoeschen(nr) {
+  var b = belegNr(nr); if (!b || !istTest(b)) return;
+  if (b.lokal) { ls("tests", tests().filter(function (x) { return x.nr !== nr; })); closeLayer(); render(); toast(nr + " gelöscht"); return; }
+  // Alte Testbelege aus der früheren Testphase liegen noch in der Google Tabelle
+  if (ST.data.version >= 4) { aktion({ del: nr }, nr + " gelöscht").then(function () { closeLayer(); render(); }).catch(function () {}); return; }
+  if (ST.data.echt) return toast("Dieser alte Testbeleg lässt sich erst nach dem Skript-Update löschen");
+  var n = serverBelege().length;
+  if (!confirm(n > 1 ? "Alle " + n + " alten Testbelege samt PDFs löschen?" : nr + " samt PDF löschen?")) return;
+  aktion({ reset: "LÖSCHEN" }, "Gelöscht").then(function () { closeLayer(); render(); }).catch(function () {});
+}
+/* Vor dem ersten echten Beleg: alte Testbelege weg und Zählung scharf schalten. Danach passiert hier nichts mehr. */
+function echtSicherstellen() {
+  if (ST.data.echt) return Promise.resolve(true);
+  if (platzhalter()) { toast("Erst die Steuernummer eintragen (unter Mehr)"); return Promise.resolve(false); }
+  var n = serverBelege().length;
+  if (n && !confirm("Das ist dein erster echter Beleg. " + (n === 1 ? "Der alte Testbeleg " + serverBelege()[0].nr + " wird" : "Die " + n + " alten Testbelege werden") + " dabei gelöscht, damit die Nummern bei 001 anfangen. Weiter?")) return Promise.resolve(false);
+  return (n ? aktion({ reset: "LÖSCHEN" }) : Promise.resolve()).then(function () { return aktion({ live: true }); }).then(function () { return true; });
+}
+
+/* ---------- Status ---------- */
+/* Abgelehnte Angebote: mit Skript-Version 4 in der Tabelle, bis dahin auf diesem Gerät gemerkt */
+function status(b) {
+  var s = (ls("astat") || {})[b.nr] || b.status;
+  if (b.typ === "Angebot" && s === "offen" && b.d && b.d.gueltig && b.d.gueltig < today()) return "abgelaufen";
+  if (b.typ === "Rechnung" && s === "offen" && faelligAm(b) && faelligAm(b) < today()) return "überfällig";
+  return s;
+}
+function faelligAm(b) { var d = b.d || {}; return (d.entwurf && d.entwurf.faellig) || d.faellig || ""; }
+function istOffen(b) { var s = status(b); return s === "offen" || s === "überfällig"; }
+function statusSetzen(nr, s) {
+  var b = belegNr(nr); if (!b) return;
+  var fertig = function () { render(); if (ST.layer === "beleg") openLayer(vBeleg(nr)); toast(s === "offen" ? "Wieder offen" : "Als " + s + " markiert"); };
+  if (b.lokal) { testAendern(nr, function (x) { x.status = s; }); return fertig(); }
+  if (ST.data.version >= 4) return aktion({ status: { nr: nr, status: s } }).then(fertig).catch(function () {});
+  var o = ls("astat") || {}; if (s === b.status) delete o[nr]; else o[nr] = s; ls("astat", o); fertig();
+}
+/* Was sich vor dem Skript-Update auf dem Gerät angesammelt hat, einmal in die Tabelle übertragen */
+function nachtragen() {
+  if (!ST.token || !ST.data || !(ST.data.version >= 4) || ST.busy) return Promise.resolve();
+  var o = ls("astat") || {}, a = ls("ausg") || [], p = Promise.resolve();
+  Object.keys(o).forEach(function (nr) {
+    p = p.then(function () { return aktion({ status: { nr: nr, status: o[nr] } }); }).then(function () { var x = ls("astat") || {}; delete x[nr]; ls("astat", x); });
+  });
+  if (a.length) p = p.then(function () { return aktion({ ausgabe: { neu: a } }); }).then(function () { ls("ausg", null); });
+  return p.then(function () { if (a.length || Object.keys(o).length) render(); }).catch(function () {});
+}
+
 /* ---------- PDF ---------- */
 /* jsPDF und das Beleg-Layout werden erst geladen, wenn sie gebraucht werden. */
 var pdfLib = null;
@@ -339,12 +407,14 @@ function pdfBereit() {
       s.onerror = function () { nein(new Error("PDF-Werkzeug konnte nicht geladen werden")); }; document.head.appendChild(s);
     });
   }
-  pdfLib = lade("jspdf.min.js?v=421").then(function () { return lade("beleg.js?v=3"); }).catch(function (e) { pdfLib = null; throw e; });
+  pdfLib = lade("jspdf.min.js?v=421").then(function () { return lade("beleg.js?v=4"); }).catch(function (e) { pdfLib = null; throw e; });
   return pdfLib;
 }
 /* Ältere Belege haben noch keinen Schnappschuss der Absenderdaten */
 function mitSet(b) {
   var d = Object.assign({}, b.d || {});
+  // Stornorechnung im selben Ton wie die ursprüngliche Rechnung
+  if (b.typ === "Storno" && b.bezug) { var o = belegNr(b.bezug); if (o && o.d && o.d.entwurf) d.anrede = o.d.entwurf.anrede; }
   if (!d.set || !d.set.name) d.set = set();
   return Object.assign({}, b, { d: d });
 }
@@ -405,6 +475,15 @@ function herunterladen(blob, name) {
 function renderBusy() { document.querySelectorAll("[data-busy]").forEach(function (b) { b.disabled = ST.busy || b.hasAttribute("data-lock"); b.classList.toggle("busy", ST.busy && b === ST.clicked); }); }
 
 /* ---------- Berechnung ---------- */
+/* Mietpreis: Tag 1 voll, Tag 2 bis 6 je 50 %, ab Tag 7 je 40 % vom Tagespreis */
+var WOCHE_AB = 7;
+function prozentWoche() { var v = set().abWoche; return v === "" || v == null ? 40 : num(v); }
+function mietFaktor(t) { return 1 + num(set().folgetag) / 100 * Math.max(0, Math.min(t, WOCHE_AB - 1) - 1) + prozentWoche() / 100 * Math.max(0, t - WOCHE_AB + 1); }
+function mietText(t) {
+  if (t <= 1) return "";
+  var f = String(num(set().folgetag)).replace(".", ","), w = String(prozentWoche()).replace(".", ",");
+  return t + " Tage (Tag 1 voll, " + (t < WOCHE_AB ? "ab Tag 2 je " + f + " %" : "Tag 2 bis " + (WOCHE_AB - 1) + " je " + f + " %, ab Tag " + WOCHE_AB + " je " + w + " %") + ")";
+}
 function tage() {
   if (!D.von) return 1;
   if (!D.bis || D.bis <= D.von) return 1;
@@ -461,8 +540,7 @@ function positionen() {
   var s = set(), pos = [];
   if (D.fest) pos = D.fest.map(function (p) { return Object.assign({}, p); });
   else {
-    var t = tage(), fp = num(s.folgetag) / 100, faktor = 1 + (t - 1) * fp;
-    var tageText = t > 1 ? t + " Tage (Tag 1 voll, ab Tag 2 je " + num(s.folgetag) + " %)" : "";
+    var t = tage(), faktor = mietFaktor(t), tageText = mietText(t);
     if (D.art === "Veranstaltung" && D.paket) {
       var pk = paket(D.paket);
       if (pk) { var tt = technikText(); pos.push({ text: "Paket " + pk.name, detail: [pk.text, tt ? "Technik: " + tt : ""].filter(Boolean).join(" · "), menge: t, einheit: t > 1 ? "Abende" : "Abend", preis: pk.preis }); }
@@ -510,13 +588,13 @@ function render() {
   document.getElementById("tabbar").innerHTML = nav;
   document.getElementById("side").innerHTML = nav;
   if (!ST.data) { pane.innerHTML = '<div class="empty">Lade Daten …</div>'; return; }
-  pane.innerHTML = '<div class="wrap">' + ({ belege: vBelege, neu: vNeu, preise: vPreise, einst: vEinst }[ST.tab])() + "</div>";
+  pane.innerHTML = '<div class="wrap">' + ({ belege: vBelege, neu: vNeu, steuer: vSteuer, preise: vPreise, einst: vEinst }[ST.tab])() + "</div>";
   renderBusy();
 }
 function navbar(title, right) {
   return '<div class="nav"><div class="navrow"><span></span>' + (right || "") + '</div><div class="bigtitle">' + esc(title) + "</div></div>";
 }
-function warnSteuer() { return platzhalter() ? '<div class="warn">Steuernummer fehlt noch. Angebote gehen, Rechnungen sind gesperrt, bis du sie unter Einstellungen einträgst.</div>' : ""; }
+function warnSteuer() { return platzhalter() ? '<div class="warn">Steuernummer fehlt noch. Bis du sie unter "Mehr" einträgst, gehen nur Testbelege.</div>' : ""; }
 
 /* ---------- Login ---------- */
 function vLogin() {
@@ -537,23 +615,22 @@ function vLogin() {
 
 /* ---------- Belege ---------- */
 function vBelege() {
-  var B = (ST.data.belege || []).slice().reverse(), jahr = String(new Date().getFullYear());
-  var Z = ST.data.echt ? B.filter(function (b) { return !(b.d && b.d.test); }) : B; // Testbelege zählen im Echtbetrieb nicht mit
+  var B = alleBelege(), jahr = String(new Date().getFullYear());
+  var Z = B.filter(function (b) { return !istTest(b); }); // Testbelege zählen nicht mit
   var umsatz = rnd(Z.filter(function (b) { return (b.typ === "Rechnung" || b.typ === "Storno") && b.datum.slice(0, 4) === jahr; }).reduce(function (s, b) { return s + b.betrag; }, 0));
-  var offen = Z.filter(function (b) { return b.typ === "Rechnung" && b.status === "offen"; });
-  var offenA = Z.filter(function (b) { return b.typ === "Angebot" && b.status === "offen"; });
+  var offen = Z.filter(function (b) { return b.typ === "Rechnung" && istOffen(b); }), ueber = offen.filter(function (b) { return status(b) === "überfällig"; }).length;
+  var offenA = Z.filter(function (b) { return b.typ === "Angebot" && istOffen(b); });
   var pct = Math.min(100, umsatz / 25000 * 100);
-  var F = { alle: function () { return true; }, an: function (b) { return b.typ === "Angebot"; }, re: function (b) { return b.typ !== "Angebot"; }, offen: function (b) { return b.status === "offen"; } };
+  var F = { alle: function () { return true; }, an: function (b) { return b.typ === "Angebot"; }, re: function (b) { return b.typ !== "Angebot"; }, offen: istOffen };
   var q = ST.bq ? ST.bq.toLowerCase() : "";
   var liste = B.filter(F[ST.filter]).filter(function (b) { return !q || (b.kunde + " " + b.nr + " " + b.anschrift + " " + de(b.von)).toLowerCase().indexOf(q) >= 0; });
   var chips = [["alle", "Alle"], ["an", "Angebote"], ["re", "Rechnungen"], ["offen", "Offen"]].map(function (c) {
     return '<button class="chip" data-act="filter" data-f="' + c[0] + '" aria-pressed="' + (ST.filter === c[0]) + '">' + c[1] + '<span class="n">' + B.filter(F[c[0]]).length + "</span></button>";
   }).join("");
   var h = navbar("Belege", '<button class="navbtn" data-act="reload">Aktualisieren</button>') + warnSteuer() +
-    (ST.data.echt ? "" : '<div class="info">Testphase: Belege sind als TEST markiert und können unter Einstellungen gelöscht werden.</div>') +
     '<div class="stats" style="margin-top:12px"><div class="stat wide"><div class="k">Umsatz ' + jahr + '</div><div class="v money">' + eur(umsatz) + "</div>" +
     '<div class="minibar"><span style="width:' + pct + '%"></span></div><div class="small" style="margin-top:4px">Kleinunternehmergrenze 25.000 € (Vorjahr), 100.000 € (laufendes Jahr)</div></div>' +
-    '<div class="stat"><div class="k">Offene Rechnungen</div><div class="v">' + offen.length + '</div><div class="small money">' + eur(offen.reduce(function (s, b) { return s + b.betrag; }, 0)) + "</div></div>" +
+    '<div class="stat"><div class="k">Offene Rechnungen</div><div class="v">' + offen.length + '</div><div class="small money">' + eur(offen.reduce(function (s, b) { return s + b.betrag; }, 0)) + (ueber ? ' · <span class="st-überfällig">' + ueber + " überfällig</span>" : "") + "</div></div>" +
     '<div class="stat"><div class="k">Offene Angebote</div><div class="v">' + offenA.length + "</div></div></div>" +
     '<div class="nav" style="position:static;padding-top:6px">' + (B.length > 5 ? '<div class="search" style="margin-top:6px">' + IC.search + '<input id="bq" type="search" placeholder="Kunde oder Nummer suchen" value="' + esc(ST.bq || "") + '"></div>' : "") +
     '<div class="chips">' + chips + "</div></div>";
@@ -570,36 +647,44 @@ function vBelege() {
     var p = gr.k.split("-");
     return '<div class="mhead"><span>' + (MON[Number(p[1]) - 1] || "") + " " + p[0] + "</span></div>" +
       '<div class="sect" style="margin-top:0"><div class="group">' + gr.b.map(function (b) {
-        return '<button class="cell" data-act="beleg" data-nr="' + esc(b.nr) + '"><span class="body"><div class="t">' + esc(b.kunde) + "</div>" +
-          '<div class="s"><span class="idtag">' + esc(b.nr) + "</span><span>" + de(b.von) + "</span>" + '<span class="tag st-' + esc(b.status) + '">' + esc(b.status) + "</span>" +
-          (ST.data.echt && b.d && b.d.test ? '<span class="tag">Test</span>' : "") + "</div></span>" +
-          '<span class="end money">' + eur(b.betrag) + IC.chev + "</span></button>";
+        var st = status(b), t = istTest(b);
+        return '<div class="cell"' + (t ? ' style="padding-right:6px"' : "") + '><button class="zeile" data-act="beleg" data-nr="' + esc(b.nr) + '"><span class="body"><div class="t">' + esc(b.kunde) + "</div>" +
+          '<div class="s"><span class="idtag">' + esc(b.nr) + "</span><span>" + de(b.von) + "</span>" + '<span class="tag st-' + esc(st) + '">' + esc(st) + "</span>" +
+          (t && !b.lokal ? '<span class="tag">Test</span>' : "") + "</div></span>" +
+          '<span class="end money">' + eur(b.betrag) + (t ? "" : IC.chev) + "</span></button>" +
+          (t ? '<button class="rm" data-act="testweg" data-nr="' + esc(b.nr) + '" aria-label="' + esc(b.nr) + ' löschen">' + IC.x + "</button>" : "") + "</div>";
       }).join("") + "</div></div>";
   }).join("");
 }
 
 function vBeleg(nr) {
-  var b = (ST.data.belege || []).filter(function (x) { return x.nr === nr; })[0];
+  var b = belegNr(nr);
   if (!b) return "";
+  var st = status(b), test = istTest(b);
   var titel = b.typ === "Storno" ? "Stornorechnung" : b.typ;
   var kv = function (k, v) { return '<div class="kv"><span class="k">' + k + '</span><span class="v">' + v + "</span></div>"; };
   var h = '<div class="nav" style="position:sticky;top:0"><div class="navrow"><button class="navbtn" data-act="close">Schließen</button><b>' + esc(b.nr) + '</b><span style="width:70px"></span></div></div>' +
-    '<div class="hero"><div class="num">' + titel + "</div><h1>" + esc(b.kunde) + '</h1><div class="s"><span class="tag st-' + esc(b.status) + '">' + esc(b.status) + "</span><span>" + esc(b.art) + "</span>" + (b.d && b.d.test ? '<span class="tag">Test</span>' : "") + "</div></div>" +
+    '<div class="hero"><div class="num">' + titel + "</div><h1>" + esc(b.kunde) + '</h1><div class="s"><span class="tag st-' + esc(st) + '">' + esc(st) + "</span><span>" + esc(b.art) + "</span>" + (test ? '<span class="tag">Test</span>' : "") + "</div></div>" +
     '<div class="actions"><button class="act" data-act="ansehen" data-nr="' + esc(b.nr) + '">' + IC.eye + "Ansehen</button>" +
     '<button class="act" data-act="teilen" data-nr="' + esc(b.nr) + '">' + IC.share + "Teilen</button>" +
     '<button class="act" data-act="laden" data-nr="' + esc(b.nr) + '">' + IC.down + "Speichern</button></div>" +
     '<div class="sect"><div class="group">' + kv("Datum", de(b.datum)) + kv("Leistung", de(b.von) + (b.bis && b.bis !== b.von ? " bis " + de(b.bis) : "")) +
-    (b.anschrift ? kv("Anschrift", esc(b.anschrift).replace(/\n/g, ", ")) : "") + (b.zahlung ? kv("Zahlung", esc(b.zahlung)) : "") +
+    (b.anschrift ? kv("Anschrift", esc(b.anschrift).replace(/\n/g, ", ")) : "") + (b.zahlung && !(b.typ === "Angebot" && b.d && b.d.entwurf && b.d.entwurf.zahlweise) ? kv("Zahlung", esc(b.zahlung.replace(/Überweisung bis [\d.]+/, "Überweisung bis " + de(faelligAm(b))))) : "") + (b.typ === "Angebot" && b.d && b.d.gueltig ? kv("Gültig bis", de(b.d.gueltig)) : "") +
     (b.bezug ? kv("Bezug", esc(b.bezug)) : "") + (b.d && b.d.kontakt ? kv("Kontakt", esc(b.d.kontakt)) : "") + "</div></div>" +
     '<div class="sect"><div class="group">' + b.pos.map(posZeile).join("") + '<div class="sumrow"><span>Gesamt</span><span class="money">' + eur(b.betrag) + "</span></div></div></div>" +
-    '<div class="sect"><div class="group">' + (b.pdf ? '<a class="cell link" href="' + esc(b.pdf) + '" target="_blank" rel="noopener">PDF in Google Drive öffnen</a>'
+    '<div class="sect"><div class="group">' + (test && b.typ === "Storno" ? "" : test ? '<button class="cell link" data-act="echtdraus" data-nr="' + esc(b.nr) + '">In echt erstellen</button>' : b.pdf ? '<a class="cell link" href="' + esc(b.pdf) + '" target="_blank" rel="noopener">PDF in Google Drive öffnen</a>'
       : '<button class="cell link" data-act="pdfnach" data-nr="' + esc(b.nr) + '" data-busy>PDF in Google Drive ablegen</button>');
-  if (b.typ === "Angebot" && b.status === "offen") h += '<button class="cell link" data-act="an2re" data-nr="' + esc(b.nr) + '">Rechnung daraus erstellen</button>';
+  if (b.typ === "Angebot" && (st === "offen" || st === "abgelaufen")) h += '<button class="cell link" data-act="an2re" data-nr="' + esc(b.nr) + '">Rechnung daraus erstellen</button>';
+  if (b.typ === "Angebot" && (st === "offen" || st === "abgelaufen")) h += '<button class="cell link" data-act="stat" data-s="abgelehnt" data-nr="' + esc(b.nr) + '" data-busy>Als abgelehnt markieren</button>';
+  if (b.typ === "Angebot" && st === "abgelehnt") h += '<button class="cell link" data-act="stat" data-s="offen" data-nr="' + esc(b.nr) + '" data-busy>Doch wieder offen</button>';
+  if (st === "überfällig") h += '<button class="cell link" data-act="erinnern" data-nr="' + esc(b.nr) + '">Zahlungserinnerung schreiben</button>';
   if (b.typ === "Angebot") h += '<button class="cell link" data-act="kopie" data-nr="' + esc(b.nr) + '">Als Vorlage für neues Angebot</button>';
   if (b.typ === "Rechnung" && b.status === "offen") h += '<button class="cell link" data-act="paid" data-nr="' + esc(b.nr) + '">Zahlung erhalten</button>';
   if (b.typ === "Rechnung" && b.status !== "storniert") h += '<button class="cell link danger" data-act="storno" data-nr="' + esc(b.nr) + '">Stornieren</button>';
   if (b.typ === "Rechnung" && b.status === "storniert") h += '<button class="cell link" data-act="kopie" data-nr="' + esc(b.nr) + '">Korrigierte Rechnung erstellen</button>';
+  if (test) h += '<button class="cell link danger" data-act="testweg" data-nr="' + esc(b.nr) + '" data-busy>Testbeleg löschen</button>';
   h += "</div></div>";
+  if (test) return h + '<div class="hint">' + (b.lokal ? "Testbelege liegen nur auf diesem Gerät und zählen nirgends mit." : "Alter Testbeleg aus der früheren Testphase.") + "</div>";
   if (b.typ !== "Angebot") h += '<div class="hint">Rechnungen werden nie geändert oder gelöscht. Fehler korrigierst du mit Stornieren und einer neuen Rechnung.</div>';
   return h;
 }
@@ -619,7 +704,8 @@ function vNeu() {
   h += '<div class="sect"><div class="sect-h"><span>Kunde</span></div><div class="group"><div class="pad">' +
     f("kunde", "Name", "", ' list="kl" autocomplete="off"') + '<datalist id="kl">' + Object.keys(kunden).map(function (k) { return '<option value="' + esc(k) + '">'; }).join("") + "</datalist>" +
     f("strasse", "Straße und Hausnummer") + f("ort", "PLZ und Ort") + f("kontakt", "Telefon oder E-Mail (nur intern)") + "</div></div>" +
-    '<div class="hint">Ab 250 € muss die Anschrift auf die Rechnung.</div></div>';
+    '<div class="seg" style="margin-top:8px"><button data-act="anrede" data-a="sie" aria-pressed="' + (D.anrede !== "du") + '">Sie</button><button data-act="anrede" data-a="du" aria-pressed="' + (D.anrede === "du") + '">Du</button></div>' +
+    '<div class="hint">' + (D.anrede === "du" ? 'Der Beleg beginnt mit "Hallo ' + esc(D.kunde.trim() || "Name") + '," und ist per Du. ' : "") + "Ab 250 € muss die Anschrift auf die Rechnung.</div></div>";
   h += '<div class="sect"><div class="sect-h"><span>' + (D.art === "Vermietung" ? "Mietzeitraum" : "Datum") + '</span><span id="tg">' + (tage() > 1 ? tage() + " Tage" : "") + '</span></div><div class="group"><div class="pad"><div class="row2">' +
     '<label class="lbl">' + (D.art === "Vermietung" ? "Von" : "Am") + f("von", "", "date") + '</label><label class="lbl">Bis (optional)' + f("bis", "", "date") + "</label></div></div></div></div>";
 
@@ -663,7 +749,7 @@ function vNeu() {
   h += '<div class="sect"><div class="sect-h"><span>Hinweis auf dem Beleg (optional)</span></div><textarea class="field" data-f="notiz" placeholder="z. B. Aufbau ab 16 Uhr, Strom bauseits">' + esc(D.notiz) + "</textarea></div>";
   h += '<div class="sect"><div class="sect-h"><span>Übersicht</span></div><div class="group" id="sum">' + vSumme() + "</div></div>";
   h += '<div class="sect" style="margin-top:14px"><div class="group"><button class="cell link" data-act="vorschau">' + IC.eye.replace("<svg", '<svg style="width:20px;height:20px"') + " Vorschau ansehen</button></div></div>";
-  h += '<div class="btnrow"><button class="btn sec" data-act="mk" data-t="Angebot" data-busy>Angebot erstellen</button><button class="btn" data-act="mk" data-t="Rechnung" data-busy' + (platzhalter() ? " disabled data-lock" : "") + ">Rechnung erstellen</button></div>";
+  h += '<div class="btnrow"><button class="btn sec" data-act="mk" data-t="Angebot" data-busy>Angebot erstellen</button><button class="btn" data-act="mk" data-t="Rechnung" data-busy>Rechnung erstellen</button></div>';
   return h;
 }
 function vSumme() {
@@ -747,12 +833,12 @@ var FELDER = [
   ["Absender", [["name", "Name"], ["firma", "Auftrittsname"], ["zusatz", "Unterzeile"], ["strasse", "Straße"], ["ort", "PLZ und Ort"], ["telefon", "Telefon"], ["email", "E-Mail"], ["web", "Webseite"]]],
   ["Steuer", [["steuernr", "Steuernummer"]]],
   ["Bank (nur für Überweisung)", [["iban", "IBAN"], ["bic", "BIC"], ["bank", "Bank"]]],
-  ["Preisregeln", [["stundensatz", "Stundensatz €"], ["paketStunden", "Std. im Paket"], ["kmPreis", "€ pro km"], ["folgetag", "Ab Tag 2 in %"], ["zahlungsziel", "Zahlungsziel Tage"], ["angebotGueltig", "Angebot gültig Tage"]]]
+  ["Preisregeln", [["stundensatz", "Stundensatz €"], ["paketStunden", "Std. im Paket", 4], ["kmPreis", "€ pro km"], ["folgetag", "Miete ab Tag 2 in %"], ["abWoche", "Miete ab Tag 7 in %", 4], ["zahlungsziel", "Zahlungsziel Tage"], ["angebotGueltig", "Angebot gültig Tage"]]]
 ];
 function vEinst() {
   var s = set();
-  var h = navbar("Einstellungen");
-  FELDER.forEach(function (g) {
+  var h = navbar("Einstellungen"), felder = FELDER.map(function (g) { return [g[0], g[1].filter(function (f) { return !f[2] || ST.data.version >= f[2]; })]; });
+  felder.forEach(function (g) {
     h += '<div class="sect"><div class="sect-h"><span>' + g[0] + '</span></div><div class="group">' + g[1].map(function (f) {
       var need = f[0] === "steuernr" && platzhalter();
       return '<div class="kv"><span class="k">' + f[1] + '</span><input' + (need ? ' class="need"' : "") + ' data-s="' + f[0] + '" value="' + esc(s[f[0]]) + '"></div>';
@@ -761,12 +847,6 @@ function vEinst() {
   h += '<div class="hint">Steuernummer steht im Brief vom Finanzamt Sankt Augustin, Form 222/1234/5678. Nicht die 11-stellige Steuer-ID.' + (platzhalter() && s.steuernr ? ' <b style="color:var(--bad)">Die eingetragene Nummer hat nicht das richtige Format.</b>' : "") + "</div>" +
     '<div class="btnrow" style="grid-template-columns:1fr"><button class="btn" data-act="ssave" data-busy>Speichern</button></div>' +
     '<div class="sect"><div class="sect-h"><span>Preisvorschlag</span></div><div class="group"><button class="cell link" data-act="vorschlag" data-busy>Tagespreise, Sets, Pakete, 30 €/Std. und 0,40 €/km übernehmen</button></div></div>' +
-    (ST.data.echt
-      ? '<div class="sect"><div class="sect-h"><span>Echtbetrieb</span></div><div class="group"><div class="kv"><span class="k">Seit</span><span class="v">' + de(ST.data.echt) + '</span></div></div><div class="hint">Belege können nicht mehr gelöscht werden, nur storniert.</div></div>'
-      : '<div class="sect"><div class="sect-h"><span>Testphase</span></div><div class="group">' +
-        '<button class="cell link danger" data-act="wipe" data-busy>Alle Belege löschen</button>' +
-        '<button class="cell link" data-act="live" data-busy>Echtbetrieb starten</button></div>' +
-        '<div class="hint">Löscht alle Angebote, Rechnungen und Stornos samt PDFs. Die Nummern fangen wieder bei 001 an. Vor der ersten echten Rechnung auf "Echtbetrieb starten" tippen. Danach geht Löschen nicht mehr (GoBD).</div></div>') +
     '<div class="sect"><div class="group"><a class="cell link" href="' + SHEET_URL + '" target="_blank" rel="noopener">Google Tabelle öffnen</a>' +
     (s.ordnerId ? '<a class="cell link" href="https://drive.google.com/drive/folders/' + esc(s.ordnerId) + '" target="_blank" rel="noopener">Ordner mit allen PDFs</a>' : "") +
     '<a class="cell link" href="mietvertrag.html">Mietvertrag erstellen</a><a class="cell link" href="' + INVENTAR_URL + '">Zum Inventar</a><button class="cell link danger" data-act="logout">Abmelden</button></div></div>' +
@@ -784,27 +864,147 @@ function rLayer() {
 
 // Vorschlag für "Erhalten am": Tag der Feier, aber nie in der Zukunft
 function zahltag() { var d = D.bis || D.von || today(); return d > today() ? today() : d; }
-function vZahlung(nr) {
-  var b = nr ? ST.data.belege.filter(function (x) { return x.nr === nr; })[0] : null;
-  var titel = nr ? "Zahlung erhalten" : "Rechnung erstellen";
-  var opts = nr ? [["bar", "Bar erhalten"], ["erhalten", "Überweisung erhalten"]] : [["bar", "Bar erhalten"], ["ueberweisung", "Überweisung, noch offen"], ["erhalten", "Überweisung schon erhalten"]];
-  ST.zart = ST.zart && opts.some(function (o) { return o[0] === ST.zart; }) ? ST.zart : "bar";
-  var h = '<div class="nav" style="position:sticky;top:0"><div class="navrow"><button class="navbtn" data-act="close">Abbrechen</button><b>' + titel + '</b><span style="width:70px"></span></div></div>' +
-    '<div class="sect" style="margin-top:8px"><div class="group">' + opts.map(function (o) {
-      return '<button class="opt" data-act="zart" data-z="' + o[0] + '"><span style="width:20px;color:var(--accent)">' + (ST.zart === o[0] ? "✓" : "") + "</span>" + o[1] + "</button>";
+function plusTage(iso, n) {
+  var d = new Date(iso + "T12:00:00"), p = function (v) { return ("0" + v).slice(-2); }; d.setDate(d.getDate() + n);
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+/* Zahlungsziel: 14 Tage nach der Rechnung, spätestens 7 Tage vor der Feier. Ist die Feier schon in weniger als 7 Tagen, spätestens am Tag der Feier. */
+function faelligStd() {
+  var h = today(), ziel = num(set().zahlungsziel) || 14, z = plusTage(h, ziel), ende = D.bis > D.von ? D.bis : D.von;
+  if (!D.von || D.von <= h) return z;
+  if (D.art === "Vermietung") return D.von < z ? D.von : z;
+  if (D.zahlweise === "nachher") return plusTage(ende, ziel);
+  var vor = plusTage(D.von, -7), grenze = vor > h ? vor : D.von;
+  return grenze < z ? grenze : z;
+}
+function haken(an) { return '<span style="width:20px;flex:none;color:var(--accent)">' + (an ? "✓" : "") + "</span>"; }
+/* Menü beim Erstellen: echt oder Test, dazu die Zahlung */
+function vErstellen() {
+  var m = ST.mk, re = m.typ === "Rechnung", ziel = num(set().zahlungsziel) || 14;
+  var h = '<div class="nav" style="position:sticky;top:0;z-index:2"><div class="navrow"><button class="navbtn" data-act="close">Abbrechen</button><b>' + m.typ + ' erstellen</b><span style="width:70px"></span></div></div>' +
+    '<div class="sect" style="margin-top:8px"><div class="seg"><button data-act="mkart" data-t="0" aria-pressed="' + !m.test + '">Echt</button><button data-act="mkart" data-t="1" aria-pressed="' + m.test + '">Testbeleg</button></div></div>' +
+    '<div class="hint">' + (m.test ? "Zum Ausprobieren: ohne echte Nummer, zählt nirgends mit, jederzeit mit dem X löschbar." : re ? "Bekommt die nächste Rechnungsnummer. Danach nicht mehr änderbar, nur stornierbar." : "Bekommt die nächste Angebotsnummer und kann an den Kunden raus.") + "</div>";
+  if (re) {
+    h += '<div class="sect"><div class="sect-h"><span>Zahlung</span></div><div class="group">' + [["ueberweisung", "Überweisung, noch offen"], ["bar", "Bar erhalten"], ["erhalten", "Überweisung schon erhalten"]].map(function (o) {
+      return '<button class="opt" data-act="zart" data-z="' + o[0] + '">' + haken(ST.zart === o[0]) + o[1] + "</button>";
     }).join("") + "</div></div>";
-  if (ST.zart !== "ueberweisung") h += '<div class="sect"><label class="lbl">Erhalten am<input class="field" type="date" id="zdat" value="' + (nr ? today() : zahltag()) + '"></label></div>';
-  else if (!set().iban) h += '<div class="warn">Keine IBAN in den Einstellungen. Der Kunde weiß sonst nicht, wohin er überweisen soll.</div>';
-  if (!nr) h += '<div class="sect"><div class="group">' + '<div class="kv"><span class="k">Kunde</span><span class="v">' + esc(D.kunde) + '</span></div><div class="kv"><span class="k">Betrag</span><span class="v money">' + eur(summe(positionen())) + "</span></div></div></div>" +
-    '<div class="hint">Eine Rechnung kann danach nicht mehr geändert werden, nur storniert.</div>';
-  h += '<div class="btnrow" style="grid-template-columns:1fr"><button class="btn" data-act="' + (nr ? "paidok" : "mkok") + '" data-nr="' + esc(nr || "") + '" data-busy>' + (nr ? "Speichern" : "Rechnung erstellen") + "</button></div>";
+    if (ST.zart === "ueberweisung") {
+      h += '<div class="sect"><label class="lbl">Zahlbar bis<input class="field" type="date" data-f="faellig" value="' + esc(D.faellig) + '"></label></div>' +
+        '<div class="hint">Vorschlag: ' + (D.art === "Vermietung" ? ziel + " Tage, spätestens bei der Abholung." : D.zahlweise === "nachher" ? ziel + " Tage nach der Feier." : ziel + " Tage, spätestens 7 Tage vor der Feier.") + " Wenn ihr etwas anderes abgemacht habt, hier ändern.</div>" +
+        (set().iban ? "" : '<div class="warn">Keine IBAN eingetragen. Der Kunde weiß sonst nicht, wohin er überweisen soll.</div>');
+    } else h += '<div class="sect"><label class="lbl">Erhalten am<input class="field" type="date" id="zdat" value="' + zahltag() + '"></label></div>';
+  } else if (D.art === "Veranstaltung") {
+    h += '<div class="sect"><div class="sect-h"><span>Wann wird bezahlt?</span></div><div class="group">' + [["std", ziel + " Tage nach der Rechnung, spätestens 7 Tage vor der Feier"], ["nachher", "Nach der Feier"], ["eigen", "Etwas anderes"]].map(function (o) {
+      return '<button class="opt" data-act="zweise" data-z="' + o[0] + '">' + haken(D.zahlweise === o[0]) + '<span style="flex:1">' + o[1] + "</span></button>";
+    }).join("") + "</div>" + (D.zahlweise === "eigen" ? '<textarea class="field" style="margin-top:8px" data-f="zahltext" placeholder="Satz für das Angebot, z. B. Die Hälfte bei Buchung, der Rest nach der Feier.">' + esc(D.zahltext) + "</textarea>" : "") + "</div>";
+  }
+  h += '<div class="sect"><div class="group"><div class="kv"><span class="k">Kunde</span><span class="v">' + esc(D.kunde) + '</span></div><div class="kv"><span class="k">Betrag</span><span class="v money">' + eur(summe(positionen())) + "</span></div></div></div>" +
+    '<div class="btnrow" style="grid-template-columns:1fr"><button class="btn" data-act="mkok" data-busy>' + (m.test ? "Testbeleg erstellen" : m.typ + " erstellen") + "</button></div>";
   return h;
+}
+function menuErstellen(typ, test) {
+  if (!D.kunde.trim()) return toast("Kundenname fehlt");
+  if (!D.von) return toast("Datum fehlt");
+  if (D.bis && D.bis < D.von) return toast("\"Bis\" liegt vor dem ersten Tag");
+  if (!positionen().length) return toast("Keine Leistungen");
+  ST.mk = { typ: typ, test: !!test }; ST.zart = D.von > today() || D.zahlweise === "nachher" ? "ueberweisung" : "bar";
+  if (!D.zahlweise) D.zahlweise = "std";
+  D.faellig = faelligStd(); ST.layer = "mk"; openLayer(vErstellen());
+}
+
+function vZahlung(nr) {
+  var opts = [["bar", "Bar erhalten"], ["erhalten", "Überweisung erhalten"]];
+  return '<div class="nav" style="position:sticky;top:0"><div class="navrow"><button class="navbtn" data-act="close">Abbrechen</button><b>Zahlung erhalten</b><span style="width:70px"></span></div></div>' +
+    '<div class="sect" style="margin-top:8px"><div class="group">' + opts.map(function (o) { return '<button class="opt" data-act="zart" data-z="' + o[0] + '">' + haken(ST.zart === o[0]) + o[1] + "</button>"; }).join("") + "</div></div>" +
+    '<div class="sect"><label class="lbl">Erhalten am<input class="field" type="date" id="zdat" value="' + today() + '"></label></div>' +
+    '<div class="btnrow" style="grid-template-columns:1fr"><button class="btn" data-act="paidok" data-nr="' + esc(nr) + '" data-busy>Speichern</button></div>';
+}
+
+/* ---------- Steuer ---------- */
+var KATS = ["Technik und Geräte", "Verbrauchsmaterial", "Fahrtkosten", "Versicherung", "Internet und Software", "Gebühren", "Sonstiges"];
+function ausgaben() { return (ST.data && ST.data.version >= 4 ? ST.data.ausgaben || [] : ls("ausg") || []); }
+/* Es zählt der Tag, an dem das Geld wirklich da war */
+function zahlDatum(b) { var m = String(b.zahlung || "").match(/erhalten am (\d{2})\.(\d{2})\.(\d{4})(?!.*erhalten am)/); return m ? m[3] + "-" + m[2] + "-" + m[1] : ""; }
+function einnahmen() {
+  var o = [];
+  serverBelege().filter(function (b) { return !istTest(b); }).forEach(function (b) {
+    if (b.typ === "Rechnung" && zahlDatum(b)) o.push({ datum: zahlDatum(b), was: b.kunde, kat: b.nr, betrag: b.betrag });
+    if (b.typ === "Storno") { var r = belegNr(b.bezug); if (r && zahlDatum(r)) o.push({ datum: b.datum, was: "Storno " + b.kunde, kat: b.nr, betrag: b.betrag }); }
+  });
+  return o;
+}
+function steuerDaten(jahr) {
+  var imJahr = function (x) { return String(x.datum).slice(0, 4) === jahr; }, auf = function (a, b) { return a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0; };
+  var E = einnahmen().filter(imJahr).sort(auf), A = ausgaben().filter(imJahr).sort(auf), sum = function (l) { return rnd(l.reduce(function (s, x) { return s + num(x.betrag); }, 0)); };
+  return { jahr: jahr, E: E, A: A, e: sum(E), a: sum(A), g: rnd(sum(E) - sum(A)) };
+}
+function vSteuer() {
+  var jetzt = String(new Date().getFullYear()), J = {}; J[jetzt] = 1;
+  einnahmen().concat(ausgaben()).forEach(function (x) { J[String(x.datum).slice(0, 4)] = 1; });
+  var jahre = Object.keys(J).sort().reverse(); if (!ST.jahr || !J[ST.jahr]) ST.jahr = jetzt;
+  var S = steuerDaten(ST.jahr), kat = {};
+  S.A.forEach(function (x) { kat[x.kat] = rnd((kat[x.kat] || 0) + num(x.betrag)); });
+  var h = navbar("Steuer", '<button class="navbtn" data-act="ausgneu">Ausgabe eintragen</button>');
+  if (jahre.length > 1) h += '<div class="chips" style="padding:0 16px 4px">' + jahre.map(function (j) { return '<button class="chip" data-act="jahr" data-j="' + j + '" aria-pressed="' + (j === ST.jahr) + '">' + j + "</button>"; }).join("") + "</div>";
+  h += '<div class="stats" style="margin-top:8px"><div class="stat wide"><div class="k">Gewinn ' + ST.jahr + '</div><div class="v money"' + (S.g < 0 ? ' style="color:var(--bad)"' : "") + ">" + eur(S.g) + '</div></div><div class="stat"><div class="k">Einnahmen</div><div class="v money" style="font-size:20px">' + eur(S.e) + '</div></div><div class="stat"><div class="k">Ausgaben</div><div class="v money" style="font-size:20px">' + eur(S.a) + "</div></div></div>";
+  var zeile = function (x, act) { return '<div class="body"><div class="t">' + esc(x.was) + '</div><div class="s"><span>' + de(x.datum) + "</span><span>" + esc(x.kat) + '</span></div></div><span class="end money">' + eur(num(x.betrag)) + (act ? IC.chev : "") + "</span>"; };
+  h += '<div class="sect"><div class="sect-h"><span>Einnahmen</span><span>' + S.E.length + '</span></div><div class="group">' + (S.E.length ? S.E.slice().reverse().map(function (x) { return '<button class="cell" data-act="beleg" data-nr="' + esc(x.kat) + '">' + zeile(x, 1) + "</button>"; }).join("") : '<div class="cell"><div class="body"><div class="s">Noch nichts bezahlt bekommen</div></div></div>') + "</div></div>";
+  h += '<div class="sect"><div class="sect-h"><span>Ausgaben</span><span>' + S.A.length + '</span></div><div class="group">' + S.A.slice().reverse().map(function (x) { return '<button class="cell" data-act="ausg" data-id="' + esc(x.id) + '">' + zeile(x, 1) + "</button>"; }).join("") + '<button class="cell link" data-act="ausgneu">Ausgabe eintragen</button></div></div>';
+  var ks = Object.keys(kat); if (ks.length > 1) h += '<div class="sect"><div class="sect-h"><span>Ausgaben nach Art</span></div><div class="group">' + ks.map(function (k) { return '<div class="kv"><span class="k">' + esc(k) + '</span><span class="v money">' + eur(kat[k]) + "</span></div>"; }).join("") + "</div></div>";
+  h += '<div class="sect"><div class="group"><button class="cell link" data-act="steuerpdf">Übersicht ' + ST.jahr + ' als PDF</button><button class="cell link" data-act="steuercsv">Liste ' + ST.jahr + " für Excel</button></div></div>";
+  if (!(ST.data.version >= 4)) h += '<div class="warn">Ausgaben liegen im Moment nur auf diesem Gerät. Nach dem Skript-Update am PC wandern sie automatisch in die Google Tabelle.</div>';
+  return h + '<div class="hint" style="padding-bottom:30px">Es zählt der Tag, an dem Geld geflossen ist. Die Zahlen überträgst du in ELSTER in die Anlage EÜR. Die Übersicht ersetzt keine Steuerberatung.</div>';
+}
+function vAusgabe() {
+  var x = ST.ausg;
+  return '<div class="nav" style="position:sticky;top:0"><div class="navrow"><button class="navbtn" data-act="close">Abbrechen</button><b>' + (x.alt ? "Ausgabe" : "Neue Ausgabe") + '</b><button class="navbtn" data-act="ausgok" data-busy><b>Sichern</b></button></div></div>' +
+    '<div class="sect" style="margin-top:8px"><div class="group"><div class="pad"><label class="lbl">Was<input class="field" data-ag="was" value="' + esc(x.was) + '" placeholder="z. B. Thomann, 2 Taschen" autocomplete="off"></label>' +
+    '<div class="row2"><label class="lbl">Betrag €<input class="field" data-ag="betrag" inputmode="decimal" value="' + esc(typeof x.betrag === "number" ? String(x.betrag).replace(".", ",") : x.betrag) + '" placeholder="79,80"></label><label class="lbl">Bezahlt am<input class="field" type="date" data-ag="datum" value="' + esc(x.datum) + '"></label></div>' +
+    '<label class="lbl">Art<select class="field" data-ag="kat">' + KATS.map(function (k) { return "<option" + (k === x.kat ? " selected" : "") + ">" + k + "</option>"; }).join("") + "</select></label></div></div></div>" +
+    '<div class="hint">Trag den Betrag mit Mehrwertsteuer ein. Rechnung vom Händler aufheben. Einzelne Geräte über 952 € (800 € ohne Mehrwertsteuer) werden meist über mehrere Jahre abgeschrieben, nicht auf einmal.</div>' +
+    (x.alt ? '<div class="sect"><div class="group"><button class="cell link danger" data-act="ausgweg" data-busy>Ausgabe löschen</button></div></div>' : "");
+}
+function ausgSpeichern(weg) {
+  var x = ST.ausg, e = { id: x.id, datum: x.datum, was: String(x.was).trim(), kat: x.kat, betrag: rnd(num(x.betrag)) };
+  if (!weg) { if (!e.was) return toast("Was hast du gekauft?"); if (!(e.betrag > 0)) return toast("Betrag fehlt"); if (!/^20\d\d-/.test(e.datum)) return toast("Datum fehlt"); }
+  var fertig = function () { if (!weg) ST.jahr = e.datum.slice(0, 4); closeLayer(); render(); toast(weg ? "Gelöscht" : "Gespeichert"); };
+  if (ST.data.version >= 4) return aktion({ ausgabe: weg ? { weg: e.id } : { neu: [e] } }).then(fertig).catch(function () {});
+  var l = (ls("ausg") || []).filter(function (o) { return o.id !== e.id; }); if (!weg) l.push(e); ls("ausg", l); fertig();
+}
+function steuerCsv(S) {
+  var q = function (v) { v = String(v == null ? "" : v); if (/^[=+@-]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }, z = function (n) { return (Math.round(num(n) * 100) / 100).toFixed(2).replace(".", ","); };
+  var L = ["Datum;Art;Nummer oder Kategorie;Beschreibung;Einnahme;Ausgabe"];
+  S.E.forEach(function (x) { L.push([de(x.datum), "Einnahme", q(x.kat), q(x.was), z(x.betrag), ""].join(";")); });
+  S.A.forEach(function (x) { L.push([de(x.datum), "Ausgabe", q(x.kat), q(x.was), "", z(x.betrag)].join(";")); });
+  L.push(["", "Summe", "", "", z(S.e), z(S.a)].join(";"), ["", "Gewinn", "", "", z(S.g), ""].join(";"));
+  return "\ufeff" + L.join("\r\n") + "\r\n";
+}
+function steuerPdf(S) {
+  var d = new window.jspdf.jsPDF({ unit: "mm", format: "a4", compress: true }), c = BelegPDF.clean, y = 22, L = 20, R = 190, st = set();
+  var t = function (s2, x, o) { o = o || {}; d.setFont("helvetica", o.b ? "bold" : "normal"); d.setFontSize(o.g || 9.5); d.setTextColor(o.f || 30); d.text(c(s2), x, y, { align: o.a || "left" }); };
+  var platz = function (h) { if (y + h > 280) { d.addPage(); y = 20; } };
+  t("Einnahmen und Ausgaben " + S.jahr, L, { b: 1, g: 16 }); y += 6;
+  t([st.name, st.firma, st.steuernr ? "Steuernummer " + st.steuernr : ""].filter(Boolean).join(" · "), L, { f: 110 }); y += 10;
+  var tab = function (titel, l, sum, hinweis) {
+    platz(20); t(titel, L, { b: 1, g: 12 }); y += 2; d.setDrawColor(190); d.line(L, y, R, y); y += 5;
+    if (!l.length) { t(hinweis, L, { f: 110 }); y += 5; }
+    l.forEach(function (x) {
+      d.setFont("helvetica", "normal"); d.setFontSize(9.5); var w = d.splitTextToSize(c(x.was), 78); platz(w.length * 4.4 + 2);
+      t(de(x.datum), L); t(x.kat, L + 23, { f: 110 }); t(eur(num(x.betrag)).replace(/\u00a0/g, " "), R, { a: "right" });
+      w.forEach(function (zz, i) { t(zz, L + 68); if (i < w.length - 1) y += 4.4; }); y += 5.2;
+    });
+    d.line(L, y - 2.5, R, y - 2.5); y += 2; t("Summe", L, { b: 1 }); t(eur(sum).replace(/\u00a0/g, " "), R, { b: 1, a: "right" }); y += 11;
+  };
+  tab("Einnahmen", S.E, S.e, "Keine Einnahmen"); tab("Ausgaben", S.A, S.a, "Keine Ausgaben");
+  platz(14); t("Gewinn", L, { b: 1, g: 13 }); t(eur(S.g).replace(/\u00a0/g, " "), R, { b: 1, g: 13, a: "right" }); y += 7;
+  t("Nach Zahlungsdatum. Kleinunternehmer nach § 19 UStG, Beträge ohne ausgewiesene Umsatzsteuer.", L, { f: 110, g: 8.5 });
+  return d;
 }
 
 /* ---------- Aktionen ---------- */
 function belegLaden(b, fest) {
   var e = (b.d && b.d.entwurf) || {};
-  D = Object.assign(neuerEntwurf(), e, { uid: uid(), bezug: "", fest: null });
+  D = Object.assign(neuerEntwurf(), e, { uid: uid(), bezug: "", fest: null, faellig: "" }); if (!D.zahlweise) D.zahlweise = "std";
   if (!e.kunde) { var a = (b.anschrift || "").split("\n"); D.kunde = b.kunde; D.strasse = a[0] || ""; D.ort = a.slice(1).join(" "); D.von = b.von; D.bis = b.bis; D.art = b.art || D.art; }
   // Beleg kam selbst aus einem Angebot: freie Positionen von damals mitnehmen, sonst fehlen sie in der Kopie
   if (!fest && e.fest) {
@@ -817,26 +1017,49 @@ function belegLaden(b, fest) {
   saveDraft(); closeLayer(); ST.tab = "neu"; render(); window.scrollTo(0, 0);
 }
 
-function erstellen(typ, zahlung) {
-  var pos = positionen();
-  if (!D.kunde.trim()) return toast("Kundenname fehlt");
-  if (!D.von) return toast("Datum fehlt");
-  if (D.bis && D.bis < D.von) return toast("\"Bis\" liegt vor dem ersten Tag");
-  if (!pos.length) return toast("Keine Leistungen");
-  if (typ === "Rechnung" && summe(pos) > 250 && !anschrift()) return toast("Ab 250 € muss die Anschrift drauf");
-  var entwurf = JSON.parse(JSON.stringify(D)); delete entwurf.uid;
-  aktion({ save: { typ: typ, art: D.art, kunde: D.kunde.trim(), anschrift: anschrift(), kontakt: D.kontakt, von: D.von, bis: D.bis > D.von ? D.bis : "",
-    pos: pos, notiz: D.notiz, zahlung: zahlung || null, bezug: typ === "Rechnung" ? D.bezug : "", uid: D.uid + typ, entwurf: entwurf } }).then(function (r) {
-    D = neuerEntwurf(); saveDraft(); ST.tab = "belege"; closeLayer(); render();
-    ST.layer = "beleg"; openLayer(vBeleg(r.nr));
-    nachErstellen(r.beleg || belegNr(r.nr), typ + " " + r.nr + " erstellt");
+function erstellen(m, zahlung) {
+  var pos = positionen(), typ = m.typ, ziel = num(set().zahlungsziel) || 14;
+  if (!m.test && typ === "Rechnung" && summe(pos) > 250 && !anschrift()) return toast("Ab 250 € muss die Anschrift drauf");
+  if (!m.test && typ === "Rechnung" && platzhalter()) return toast("Erst die Steuernummer eintragen (unter Mehr)");
+  if (typ === "Angebot" && D.zahlweise === "eigen" && !D.zahltext.trim()) return toast("Bitte schreiben, wann bezahlt wird");
+  var offen = zahlung && zahlung.art === "ueberweisung";
+  if (offen && !/^20\d\d-/.test(D.faellig)) return toast("Zahlbar bis fehlt");
+  var entwurf = JSON.parse(JSON.stringify(D)); delete entwurf.uid; if (!offen) entwurf.faellig = "";
+  var b = { typ: typ, art: D.art, kunde: D.kunde.trim(), anschrift: anschrift(), kontakt: D.kontakt, von: D.von, bis: D.bis > D.von ? D.bis : "",
+    pos: pos, notiz: D.notiz, zahlung: zahlung || null, bezug: typ === "Rechnung" ? D.bezug : "", uid: D.uid + typ, entwurf: entwurf, faellig: entwurf.faellig };
+  var fertig = function (nr) { D = neuerEntwurf(); saveDraft(); ST.tab = "belege"; closeLayer(); render(); ST.layer = "beleg"; openLayer(vBeleg(nr)); };
+  if (m.test) {
+    var t = testAnlegen({ typ: typ, von: b.von, bis: b.bis, kunde: b.kunde, anschrift: b.anschrift, art: b.art, betrag: summe(pos), bezug: b.bezug,
+      pos: pos.filter(function (p) { return p.text && p.menge; }), status: typ === "Rechnung" && !offen ? "bezahlt" : "offen",
+      zahlung: typ === "Angebot" ? "" : offen ? "Überweisung bis " + de(D.faellig) : (zahlung.art === "bar" ? "bar" : "überwiesen,") + " erhalten am " + de(zahlung.datum),
+      d: { notiz: b.notiz, zahlung: zahlung || {}, kontakt: b.kontakt, entwurf: entwurf, faellig: entwurf.faellig, gueltig: typ === "Angebot" ? plusTage(today(), num(set().angebotGueltig) || 14) : "" } });
+    fertig(t.nr); toast(t.nr + " erstellt"); return;
+  }
+  echtSicherstellen().then(function (ok) {
+    if (!ok) return;
+    if (b.bezug && !serverBelege().some(function (x) { return x.nr === b.bezug && !istTest(x); })) b.bezug = ""; // Vorlage war ein Testbeleg
+    return aktion({ save: b }).then(function (r) { fertig(r.nr); nachErstellen(r.beleg || belegNr(r.nr), typ + " " + r.nr + " erstellt"); });
   }).catch(function () {});
 }
-function belegNr(nr) { return ((ST.data && ST.data.belege) || []).filter(function (x) { return x.nr === nr; })[0]; }
+function testStorno(b, grund) {
+  testAendern(b.nr, function (x) { x.status = "storniert"; });
+  return testAnlegen({ typ: "Storno", von: b.von, bis: b.bis, kunde: b.kunde, anschrift: b.anschrift, art: b.art, betrag: -b.betrag, bezug: b.nr, zahlung: "", status: "Storno",
+    pos: b.pos.map(function (p) { return Object.assign({}, p, { preis: -p.preis }); }), d: { grund: grund, origDatum: b.datum } });
+}
+/* Zahlungserinnerung zum Verschicken, freundlich und im Ton der Rechnung */
+function erinnern(b) {
+  var du = b.d && b.d.entwurf && b.d.entwurf.anrede === "du", s = set();
+  var t = (du ? "Hallo " + b.kunde + ",\n\nkleine Erinnerung: Die Rechnung " : "Guten Tag,\n\neine kurze Erinnerung: Die Rechnung ") + b.nr + " vom " + de(b.datum) + " über " + eur(b.betrag).replace(/\u00a0/g, " ") + " war bis zum " + de(faelligAm(b)) + " fällig, und ich habe noch keine Zahlung gesehen.\n\n" +
+    (du ? "Kannst du das bitte in den nächsten 7 Tagen überweisen?" : "Bitte überweisen Sie den Betrag in den nächsten 7 Tagen.") + (s.iban ? "\nIBAN " + s.iban + "\nVerwendungszweck " + b.nr : "") +
+    "\n\nFalls sich das überschnitten hat, " + (du ? "vergiss die Nachricht einfach.\n\nViele Grüße\n" : "betrachten Sie diese Nachricht bitte als erledigt.\n\nMit freundlichen Grüßen\n") + (s.name || "");
+  if (navigator.share) navigator.share({ text: t }).catch(function () {});
+  else if (navigator.clipboard) navigator.clipboard.writeText(t).then(function () { toast("Text kopiert"); }, function () { toast("Kopieren ging nicht"); });
+}
+function belegNr(nr) { return serverBelege().concat(tests()).filter(function (x) { return x.nr === nr; })[0]; }
 /* PDF ablegen, danach Detailansicht auffrischen */
 function nachErstellen(b, msg) {
   toast(msg);
-  if (!b || b.pdf) return;
+  if (!b || b.pdf || b.lokal) return;
   pdfAblegen(b).then(function () {
     if (ST.layer === "beleg") openLayer(vBeleg(b.nr));
     render();
@@ -850,7 +1073,7 @@ function entwurfBeleg() {
   var pos = positionen(), t = today();
   return { nr: "", typ: D.bezug ? "Rechnung" : "Angebot", datum: t, von: D.von, bis: D.bis > D.von ? D.bis : "", kunde: D.kunde.trim() || "Kundenname",
     anschrift: anschrift(), pos: pos.filter(function (p) { return p.text && p.menge; }), betrag: summe(pos), bezug: "",
-    d: { notiz: D.notiz, zahlung: {}, set: set() } };
+    d: { notiz: D.notiz, zahlung: {}, set: set(), entwurf: { anrede: D.anrede, zahlweise: D.zahlweise || "std", zahltext: D.zahltext, faellig: D.bezug ? faelligStd() : "" } } };
 }
 
 document.addEventListener("click", function (ev) {
@@ -889,18 +1112,35 @@ document.addEventListener("click", function (ev) {
     case "frrm": D.frei.splice(Number(d.i), 1); saveDraft(); render(); break;
     case "rart": D.rabattArt = d.r; saveDraft(); render(); break;
     case "neuberechnen": D.fest = null; D.frei = (D.freiAlt || []).concat(D.frei); D.freiAlt = null; saveDraft(); render(); break;
-    case "mk":
-      if (d.t === "Angebot") erstellen("Angebot");
-      else { ST.zart = "bar"; ST.layer = "zahlung"; openLayer(vZahlung()); }
-      break;
-    case "zart": ST.zart = d.z; openLayer(vZahlung(ST.layer === "paid" ? ST.paidNr : null)); break;
-    case "mkok": var zd = document.getElementById("zdat"); erstellen("Rechnung", { art: ST.zart, datum: zd ? zd.value : "" }); break;
+    case "mk": menuErstellen(d.t); break;
+    case "mkart": ST.mk.test = d.t === "1"; openLayer(vErstellen()); break;
+    case "zweise": D.zahlweise = d.z; saveDraft(); openLayer(vErstellen()); if (d.z === "eigen") document.querySelector('[data-f="zahltext"]').focus(); break;
+    case "zart": ST.zart = d.z; openLayer(ST.layer === "paid" ? vZahlung(ST.paidNr) : vErstellen()); break;
+    case "mkok": var zd = document.getElementById("zdat"); erstellen(ST.mk, ST.mk.typ === "Rechnung" ? { art: ST.zart, datum: zd ? zd.value : "" } : null); break;
+    case "anrede": D.anrede = d.a; saveDraft(); render(); break;
+    case "testweg": testLoeschen(d.nr); break;
+    case "stat": statusSetzen(d.nr, d.s); break;
+    case "erinnern": erinnern(belegNr(d.nr)); break;
+    case "echtdraus":
+      var tb2 = belegNr(d.nr), alt2 = tb2.d.entwurf && tb2.d.entwurf.bezug, typ2 = tb2.typ, echtBez = alt2 && belegNr(alt2) && !istTest(belegNr(alt2));
+      belegLaden(tb2, !!echtBez); if (echtBez) { D.bezug = alt2; saveDraft(); render(); } menuErstellen(typ2); break;
+    case "jahr": ST.jahr = d.j; render(); break;
+    case "ausgneu": ST.ausg = { id: uid(), was: "", betrag: "", datum: today(), kat: KATS[0] }; ST.layer = "ausg"; openLayer(vAusgabe()); break;
+    case "ausg": var ax = ausgaben().filter(function (x) { return x.id === d.id; })[0]; if (ax) { ST.ausg = Object.assign({ alt: true }, ax); ST.layer = "ausg"; openLayer(vAusgabe()); } break;
+    case "ausgok": ausgSpeichern(false); break;
+    case "ausgweg": if (confirm("Diese Ausgabe löschen?")) ausgSpeichern(true); break;
+    case "steuercsv": herunterladen(new Blob([steuerCsv(steuerDaten(ST.jahr))], { type: "text/csv;charset=utf-8" }), "DaRo-VT-Steuer-" + ST.jahr + ".csv"); break;
+    case "steuerpdf": pdfBereit().then(function () { herunterladen(steuerPdf(steuerDaten(ST.jahr)).output("blob"), "DaRo-VT-Steuer-" + ST.jahr + ".pdf"); }).catch(function (e) { toast(e.message); }); break;
     case "paid": ST.layer = "paid"; ST.paidNr = d.nr; ST.zart = "bar"; openLayer(vZahlung(d.nr)); break;
     case "paidok":
-      aktion({ paid: { nr: d.nr, art: ST.zart === "bar" ? "bar" : "ueberweisung", datum: document.getElementById("zdat").value } }, "Zahlung vermerkt").then(function () { render(); openLayer(vBeleg(d.nr)); }).catch(function () {}); break;
+      var pt = belegNr(d.nr), pd = document.getElementById("zdat").value || today();
+      if (pt && pt.lokal) { testAendern(d.nr, function (x) { x.status = "bezahlt"; x.zahlung += " | " + (ST.zart === "bar" ? "bar" : "überwiesen") + " erhalten am " + de(pd); }); render(); ST.layer = "beleg"; openLayer(vBeleg(d.nr)); toast("Zahlung vermerkt"); break; }
+      aktion({ paid: { nr: d.nr, art: ST.zart === "bar" ? "bar" : "ueberweisung", datum: document.getElementById("zdat").value } }, "Zahlung vermerkt").then(function () { render(); ST.layer = "beleg"; openLayer(vBeleg(d.nr)); }).catch(function () {}); break;
     case "storno":
       var grund = prompt("Rechnung " + d.nr + " stornieren?\nEs wird eine Stornorechnung erstellt. Grund (optional):", "");
       if (grund === null) return;
+      var sb = belegNr(d.nr);
+      if (sb && sb.lokal) { var sn2 = testStorno(sb, grund); render(); ST.layer = "beleg"; openLayer(vBeleg(sn2.nr)); toast("Storniert"); return; }
       aktion({ storno: { nr: d.nr, grund: grund } }).then(function (r) { render(); ST.layer = "beleg"; openLayer(vBeleg(r.nr)); nachErstellen(r.beleg || belegNr(r.nr), "Storniert, Stornorechnung " + r.nr); }).catch(function () {}); break;
     case "ansehen": var bb = belegNr(d.nr); if (bb) zeigeVorschau(bb, bb.nr, false); break;
     case "zurueck": ST.layer = "beleg"; openLayer(vBeleg(d.nr)); break;
@@ -917,8 +1157,8 @@ document.addEventListener("click", function (ev) {
       ST.busy = true; renderBusy();
       pdfAblegen(pb).then(function () { toast("PDF liegt in Google Drive"); }).catch(function (e) { toast(e.message); })
         .then(function () { ST.busy = false; if (ST.layer === "beleg") openLayer(vBeleg(pb.nr)); render(); }); break;
-    case "an2re": belegLaden(ST.data.belege.filter(function (x) { return x.nr === d.nr; })[0], true); break;
-    case "kopie": belegLaden(ST.data.belege.filter(function (x) { return x.nr === d.nr; })[0], false); break;
+    case "an2re": belegLaden(belegNr(d.nr), true); break;
+    case "kopie": belegLaden(belegNr(d.nr), false); break;
     case "vorschlag": if (confirm("Vorgeschlagene Preise übernehmen? Vorhandene Preise werden überschrieben.")) vorschlagUebernehmen(); break;
     case "ptab": ST.ptab = d.p; ST.q = ""; render(); break;
     case "pkadd": ST.pk.push({ name: "", text: "", preis: "" }); render(); break;
@@ -928,23 +1168,13 @@ document.addEventListener("click", function (ev) {
       var liste = [];
       Object.keys(PE).forEach(function (k) { var p = k.split("|"); liste.push({ typ: p[0], key: p[0] === "Teil" ? Number(p[1]) : p[1], preis: PE[k] === "" ? "" : num(PE[k]) }); });
       aktion({ prices: liste }, "Preise gespeichert").then(function () { PE = {}; render(); }).catch(function () {}); break;
-    case "wipe":
-      var bst = prompt("Wirklich ALLE Belege und PDFs löschen?\nZum Bestätigen LÖSCHEN eintippen:", "");
-      if (bst === null) return;
-      if (bst.trim().toUpperCase() !== "LÖSCHEN") return toast("Nicht bestätigt");
-      aktion({ reset: "LÖSCHEN" }, "Alle Belege gelöscht").then(function () { render(); }).catch(function () {}); break;
-    case "live":
-      if (platzhalter()) return toast("Erst die echte Steuernummer eintragen");
-      var tests = (ST.data.belege || []).length;
-      if (tests && !confirm("Es gibt noch " + tests + (tests === 1 ? " Testbeleg" : " Testbelege") + ". Nach dem Start lassen sie sich nicht mehr löschen, und die Nummern zählen dahinter weiter.\nBesser vorher auf \"Alle Belege löschen\" tippen. Trotzdem starten?")) return;
-      if (!confirm("Echtbetrieb starten?\nAb jetzt sind alle Belege gültig und können nicht mehr gelöscht werden.")) return;
-      aktion({ live: true }, "Echtbetrieb läuft").then(function () { render(); }).catch(function () {}); break;
     case "ssave":
       var o = {};
       document.querySelectorAll("[data-s]").forEach(function (inp) {
         var k = inp.dataset.s, v = inp.value.trim();
         if (k === "paketStunden" && v === "") { o[k] = 8; return; }
-        o[k] = ["stundensatz", "paketStunden", "kmPreis", "folgetag", "zahlungsziel", "angebotGueltig"].indexOf(k) >= 0 ? num(v) : v;
+        if (k === "abWoche" && v === "") { o[k] = 40; return; }
+        o[k] = ["stundensatz", "paketStunden", "kmPreis", "folgetag", "abWoche", "zahlungsziel", "angebotGueltig"].indexOf(k) >= 0 ? num(v) : v;
       });
       // Ungültige Felder werden nicht gespeichert, alles andere schon
       var weg = [];
@@ -958,6 +1188,7 @@ document.addEventListener("click", function (ev) {
 
 document.addEventListener("input", function (ev) {
   var t = ev.target;
+  if (t.dataset.ag) { ST.ausg[t.dataset.ag] = t.value; return; }
   if (t.dataset.f) {
     D[t.dataset.f] = t.value;
     if (t.dataset.f === "kunde") {
@@ -989,7 +1220,7 @@ document.addEventListener("change", function (ev) {
 });
 document.addEventListener("keydown", function (ev) {
   if (ev.key === "Enter" && ev.target.id === "pw") document.querySelector('[data-act="login"]').click();
-  if (ev.key === "Escape" && ST.layer) closeLayer();
+  if (ev.key === "Escape" && ST.layer) { closeLayer(); setTimeout(histSync, 0); }
 });
 
 function checkPw() {
@@ -1047,6 +1278,23 @@ function terminUebernehmen() {
   saveDraft(); ST.tab = "neu"; render();
   toast(geraete.length + " Geräte aus \"" + (t.n || "Termin") + "\" übernommen");
 }
+/* Zurück-Taste am Handy: erst das offene Blatt schließen, dann zurück zu "Belege", erst danach die App verlassen */
+var HT = { ignor: 0 };
+history.replaceState({ d: 0 }, "", location.href);
+function tiefe() { return ST.token ? (ST.tab !== "belege" ? 1 : 0) + (ST.layer ? 1 : 0) : 0; }
+function histSync() {
+  var h = (history.state && history.state.d) || 0, t = tiefe();
+  if (t > h) while (h < t) { h++; history.pushState({ d: h }, "", location.pathname + location.search); }
+  else if (t < h) { HT.ignor++; history.go(t - h); }
+}
+window.addEventListener("popstate", function () {
+  if (HT.ignor) { HT.ignor--; return; }
+  if (terminLesen()) return;
+  var z = (history.state && history.state.d) || 0;
+  if (tiefe() > z && ST.layer) { closeLayer(); if (ST.tab === "neu") render(); }
+  if (tiefe() > z) { ST.tab = "belege"; render(); }
+});
+document.addEventListener("click", function () { setTimeout(histSync, 0); });
 window.addEventListener("hashchange", function () { terminHolen(); });
 
 render();

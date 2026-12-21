@@ -38,11 +38,13 @@ button{font:inherit;font-weight:600;border:0;border-radius:12px;padding:15px 18p
 button.sec{background:#fff;color:#1c1c1e;border:1px solid #c7c7cc}
 .chk{display:flex;gap:10px;align-items:center;padding:10px 0}
 .chk input{width:22px;height:22px}
+.zur{display:inline-block;padding:6px 0;color:#0a66d8;text-decoration:none}
 .err{color:#b3261e;margin:10px 2px;font-weight:600}
 </style>
 </head>
 <body>
 <div class="wrap">
+<a class="zur" href="./">← Rechnungen</a>
 <h1>Mietvertrag</h1>
 <p class="sub">Technik zum Abholen. Die Kaution rechnet sich selbst aus.</p>
 
@@ -132,20 +134,22 @@ function tage() {
   if (!v || !b || b <= v) return 1;
   return Math.round((new Date(b + "T12:00") - new Date(v + "T12:00")) / 864e5) + 1;
 }
+/* Tag 1 voll, Tag 2 bis 6 je 50 %, ab Tag 7 je 40 % vom Tagespreis. Gleiche Regel wie in der Rechnungs-App. */
+function faktor(t) { return 1 + 0.5 * Math.max(0, Math.min(t, 6) - 1) + 0.4 * Math.max(0, t - 6); }
 function calc() {
-  var pos = [], miete = 0, wert = 0, T = tage();
+  var pos = [], miete = 0, wert = 0, T = tage(), F = faktor(T);
   document.querySelectorAll("#sets input").forEach(function (el) {
     var n = Math.floor(num(el.value)); if (n <= 0) return;
     var s = SETS[+el.dataset.i];
     pos.push({ text: s.n, detail: s.i, n: n, tag: s.p, wert: s.w });
-    miete += n * s.p * T; wert += n * s.w;
+    miete += n * s.p * F; wert += n * s.w;
   });
   document.querySelectorAll("#frei .frei").forEach(function (row) {
     var g = function (c) { return row.querySelector('[data-f="' + c + '"]').value; };
     var t = g("t").trim(); if (!t) return;
     var n = Math.floor(num(g("n"))) || 1, p = num(g("p")), w = num(g("w"));
     pos.push({ text: t, detail: "", n: n, tag: p, wert: w });
-    miete += n * p * T; wert += n * w;
+    miete += n * p * F; wert += n * w;
   });
   var auto = Math.max(num($("minK").value), wert * num($("pct").value) / 100);
   auto = wert > 0 ? Math.ceil(auto / 10 - 1e-9) * 10 : 0;
@@ -155,7 +159,7 @@ function calc() {
 }
 function show() {
   var c = calc();
-  $("tageHint").textContent = c.T + (c.T === 1 ? " Miettag" : " Miettage");
+  $("tageHint").textContent = c.T + (c.T === 1 ? " Miettag" : " Miettage. Tag 1 voll, " + (c.T < 7 ? "ab Tag 2 je 50 %" : "Tag 2 bis 6 je 50 %, ab Tag 7 je 40 %") + " vom Tagespreis.");
   $("sum").innerHTML = '<div><span>Miete (' + c.T + (c.T === 1 ? " Tag" : " Tage") + ')</span><span>' + eur(c.miete) + '</span></div>' +
     '<div><span>Wiederbeschaffungswert</span><span>' + eur(c.wert) + '</span></div>' +
     '<div class="big"><span>Kaution' + (c.manuell ? " (manuell)" : "") + '</span><span>' + eur(c.kaution) + '</span></div>';
@@ -168,13 +172,20 @@ function cl(s) { return String(s == null ? "" : s).replace(/[   ]/g, " ").r
 function bauePDF(c) {
   var J = window.jspdf.jsPDF, d = new J({ unit: "mm", format: "a4" });
   var L = 22, R = 188, W = R - L, y = 22, page = 1;
+  // Schriftzug hochkant am rechten Rand, wie auf den Belegen
+  function rand() {
+    var t = "DaRo VT  VERANSTALTUNGSTECHNIK", g = 54;
+    d.setFont("helvetica", "bold"); d.setFontSize(g); g = g * 269 / d.getTextWidth(t); d.setFontSize(g);
+    d.setTextColor(233, 230, 225); d.text(t, 207, 283, { angle: 90 }); d.setTextColor(0);
+  }
+  rand();
   function foot() {
     d.setFont("helvetica", "normal"); d.setFontSize(8); d.setTextColor(120);
     d.text(cl(ABS.firma + ", " + ABS.name + ", " + ABS.strasse + ", " + ABS.ort), L, 287);
     d.text("Seite " + page, R, 287, { align: "right" });
     d.setTextColor(0);
   }
-  function neu() { foot(); d.addPage(); page++; y = 22; }
+  function neu() { foot(); d.addPage(); page++; rand(); y = 22; }
   function need(h) { if (y + h > 280) neu(); }
   function txt(s, o) {
     o = o || {}; var size = o.size || 10, lh = size * 0.46;
@@ -222,8 +233,8 @@ function bauePDF(c) {
   d.setFont("helvetica", "bold"); d.setFontSize(9.5);
   d.text("Wiederbeschaffungswert gesamt", colP - 26, y, { align: "right" }); d.text(eur(c.wert), colS, y, { align: "right" }); y += 8;
 
-  par("§ 2 Mietzeit", "Die Technik wird am " + (c.von ? de(c.von) : "__________") + " abgeholt und spätestens am " + (c.bis ? de(c.bis) : "__________") + " bis 18:00 Uhr zurückgegeben, sofern nichts anderes vereinbart ist. Das sind " + c.T + (c.T === 1 ? " Miettag" : " Miettage") + ". Bei verspäteter Rückgabe wird für jeden weiteren Tag die Tagesmiete berechnet.");
-  par("§ 3 Miete", ["Die Miete beträgt für die gesamte Mietzeit " + eur(c.miete) + ".",
+  par("§ 2 Mietzeit", "Die Technik wird am " + (c.von ? de(c.von) : "__________") + " abgeholt und spätestens am " + (c.bis ? de(c.bis) : "__________") + " bis 18:00 Uhr zurückgegeben, sofern nichts anderes vereinbart ist. Das sind " + c.T + (c.T === 1 ? " Miettag" : " Miettage") + ". Bei verspäteter Rückgabe wird für jeden weiteren Tag die volle Tagesmiete berechnet.");
+  par("§ 3 Miete", ["Die Miete beträgt für die gesamte Mietzeit " + eur(c.miete) + "." + (c.T > 1 ? " Der erste Tag kostet den vollen Tagespreis, " + (c.T < 7 ? "jeder weitere Tag 50 %." : "der 2. bis 6. Tag je 50 % und jeder Tag ab dem 7. Tag 40 %.") : ""),
     "Der Vermieter ist Kleinunternehmer nach § 19 UStG. Es wird keine Umsatzsteuer ausgewiesen. Die Miete ist bei Abholung bar oder per Überweisung fällig."]);
   par("§ 4 Kaution", ["Der Mieter zahlt vor der Übergabe eine Kaution von " + eur(c.kaution) + ". Sie dient zur Sicherung aller Ansprüche des Vermieters aus diesem Vertrag.",
     "Die Kaution wird bei der Rückgabe zurückgezahlt, sobald der Vermieter die vollständige und unbeschädigte Technik geprüft hat, spätestens innerhalb von 7 Tagen. Der Vermieter darf damit Schäden, fehlende Teile und offene Beträge verrechnen. Die Kaution wird nicht verzinst."]);
