@@ -7,7 +7,7 @@
  * Das PDF wird in der App gebaut (feste Maße nach DIN 5008) und hier nur im Drive abgelegt.
  *
  * Neu in Version 4: Zahlungsziel pro Rechnung, Angebote ablehnen, einzelne Testbelege löschen, Blatt "Ausgaben"
- * für die Steuer, Einstellungen "paketStunden" und "abWoche".
+ * für die Steuer, Einstellungen "paketStunden" und "abWoche", Sperre nach 10 falschen Passwörtern.
  *
  * Nach jeder Änderung: Bereitstellen > Bereitstellungen verwalten > Stift > Neue Version > Bereitstellen.
  */
@@ -100,6 +100,11 @@ function hash_(s) {
 
 function login_(P, pw) {
   if (pw.length < 6) return { error: "Mindestens 6 Zeichen" };
+  // Raten bremsen: nach 10 falschen Versuchen 10 Minuten Pause. Gezählt wird vor der Prüfung.
+  var cache = CacheService.getScriptCache(), n = mitSperre_(function () {
+    var v = Number(cache.get("fehl")) || 0; if (v < 10) cache.put("fehl", String(v + 1), 600); return v;
+  });
+  if (n >= 10) return { error: "Zu viele Versuche. In 10 Minuten nochmal." };
   var stored = P.getProperty("pw");
   if (!stored) {
     var salt = Utilities.getUuid();
@@ -108,6 +113,7 @@ function login_(P, pw) {
     var p = stored.split(":");
     if (hash_(p[0] + pw) !== p[1]) { Utilities.sleep(800); return { error: "Passwort falsch" }; }
   }
+  cache.remove("fehl");
   aufraeumen_(P);
   var t = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, "").slice(0, 40);
   P.setProperty("t_" + t, String(Date.now() + TOKEN_TAGE * 864e5));

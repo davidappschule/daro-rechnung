@@ -110,6 +110,18 @@ var SETS = [
   { n: "Licht und Ton Premium", i: "Funkmikrofone, Lautsprecher, Subwoofer, Mischpulte, Moving Heads, LED-Par, Nebel", p: 290, w: 5298.98 }
 ];
 var ABS = { name: "David Rottschäfer", firma: "DaRo VT", strasse: "Tulpenstraße 78", ort: "53347 Alfter", tel: "0151 56023181", mail: "david.rottschaefer@gmail.com" };
+// Preise aus der Rechnungs-App übernehmen (gleiches Gerät), damit im Vertrag nicht noch ein alter Preis steht
+(function () {
+  try {
+    var d = JSON.parse(localStorage.getItem("rg_data") || "null"); if (!d) return;
+    SETS.forEach(function (s) {
+      var k = (d.kits || []).filter(function (x) { return x.name === s.n; })[0], p = k && d.preise && Number(d.preise["Kit|" + k.key]);
+      if (p > 0) s.p = p;
+    });
+    var e = d.settings || {};
+    [["name", "name"], ["strasse", "strasse"], ["ort", "ort"], ["tel", "telefon"], ["mail", "email"]].forEach(function (f) { if (e[f[1]]) ABS[f[0]] = String(e[f[1]]); });
+  } catch (x) {}
+})();
 var FREI_N = 3;
 var $ = function (id) { return document.getElementById(id); };
 function eur(x) { x = Math.round(x * 100) / 100; var p = Math.abs(x).toFixed(2).split("."); p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, "."); return (x < 0 ? "-" : "") + p[0] + "," + p[1] + " €"; }

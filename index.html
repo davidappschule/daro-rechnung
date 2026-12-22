@@ -301,9 +301,12 @@ var TABS = [["belege", "Belege", IC.doc], ["neu", "Neu", IC.plus], ["steuer", "S
 
 /* ---------- Server ---------- */
 function api(body) {
-  return fetch(ST.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) })
-    .catch(function () { throw new Error(navigator.onLine ? "Server nicht erreichbar. Bitte gleich nochmal versuchen." : "Keine Internetverbindung"); })
+  // Hängt die Verbindung, nach 60 Sekunden abbrechen. Sonst bleiben alle Knöpfe gesperrt, bis man die App neu lädt.
+  var stopp = new AbortController(), uhr = setTimeout(function () { stopp.abort(); }, 60000);
+  return fetch(ST.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body), signal: stopp.signal })
     .then(function (r) { return r.text(); })
+    .catch(function () { throw new Error(navigator.onLine ? "Server nicht erreichbar. Bitte gleich nochmal versuchen." : "Keine Internetverbindung"); })
+    .then(function (t) { clearTimeout(uhr); return t; }, function (e) { clearTimeout(uhr); throw e; })
     .then(function (t) {
       try { return JSON.parse(t); } catch (e) { throw new Error("Der Server hat nicht richtig geantwortet. Ist die Web-App für \"Jeder\" freigegeben?"); }
     })
@@ -357,7 +360,7 @@ function testLoeschen(nr) {
   if (ST.data.echt) return toast("Dieser alte Testbeleg lässt sich erst nach dem Skript-Update löschen");
   var n = serverBelege().length;
   if (!confirm(n > 1 ? "Alle " + n + " alten Testbelege samt PDFs löschen?" : nr + " samt PDF löschen?")) return;
-  aktion({ reset: "LÖSCHEN" }, "Gelöscht").then(function () { closeLayer(); render(); }).catch(function () {});
+  aktion({ reset: "LÖSCHEN" }, "Gelöscht").then(function () { ls("astat", null); closeLayer(); render(); }).catch(function () {});
 }
 /* Vor dem ersten echten Beleg: alte Testbelege weg und Zählung scharf schalten. Danach passiert hier nichts mehr. */
 function echtSicherstellen() {
@@ -365,7 +368,8 @@ function echtSicherstellen() {
   if (platzhalter()) { toast("Erst die Steuernummer eintragen (unter Mehr)"); return Promise.resolve(false); }
   var n = serverBelege().length;
   if (n && !confirm("Das ist dein erster echter Beleg. " + (n === 1 ? "Der alte Testbeleg " + serverBelege()[0].nr + " wird" : "Die " + n + " alten Testbelege werden") + " dabei gelöscht, damit die Nummern bei 001 anfangen. Weiter?")) return Promise.resolve(false);
-  return (n ? aktion({ reset: "LÖSCHEN" }) : Promise.resolve()).then(function () { return aktion({ live: true }); }).then(function () { return true; });
+  // "astat" muss mit weg: Die Nummern fangen neu an, sonst gilt ein altes "abgelehnt" für das neue Angebot mit derselben Nummer
+  return (n ? aktion({ reset: "LÖSCHEN" }).then(function () { ls("astat", null); }) : Promise.resolve()).then(function () { return aktion({ live: true }); }).then(function () { return true; });
 }
 
 /* ---------- Status ---------- */
@@ -389,10 +393,12 @@ function statusSetzen(nr, s) {
 function nachtragen() {
   if (!ST.token || !ST.data || !(ST.data.version >= 4) || ST.busy) return Promise.resolve();
   var o = ls("astat") || {}, a = ls("ausg") || [], p = Promise.resolve();
-  Object.keys(o).forEach(function (nr) {
-    p = p.then(function () { return aktion({ status: { nr: nr, status: o[nr] } }); }).then(function () { var x = ls("astat") || {}; delete x[nr]; ls("astat", x); });
-  });
   if (a.length) p = p.then(function () { return aktion({ ausgabe: { neu: a } }); }).then(function () { ls("ausg", null); });
+  Object.keys(o).forEach(function (nr) {
+    // Gibt es das Angebot nicht mehr oder ist es schon angenommen, den Eintrag vergessen statt es ewig neu zu versuchen
+    var b = serverBelege().filter(function (x) { return x.nr === nr; })[0], geht = b && b.typ === "Angebot" && b.status !== "angenommen";
+    p = p.then(function () { return geht ? aktion({ status: { nr: nr, status: o[nr] } }) : null; }).then(function () { var x = ls("astat") || {}; delete x[nr]; ls("astat", x); });
+  });
   return p.then(function () { if (a.length || Object.keys(o).length) render(); }).catch(function () {});
 }
 
@@ -521,7 +527,7 @@ function vorschlagUebernehmen() {
   Object.keys(VORSCHLAG.settings).forEach(function (k) { if (!num(cur[k])) neu[k] = VORSCHLAG.settings[k]; });
   (Object.keys(neu).length ? aktion({ settings: neu }) : Promise.resolve()).then(function () { return aktion({ prices: liste }); })
     .then(function () { return aktion({ pakete: pak }); })
-    .then(function () { render(); toast(kitsDa ? "Alle Preise übernommen" : "Preise übernommen. Sets fehlen noch, erst in der Inventar-App anlegen"); })
+    .then(function () { ST.pkNeu = false; PE = {}; render(); toast(kitsDa ? "Alle Preise übernommen" : "Preise übernommen. Sets fehlen noch, erst in der Inventar-App anlegen"); })
     .catch(function () {});
 }
 function kit(key) { return ((ST.data && ST.data.kits) || []).filter(function (k) { return k.key === key; })[0]; }
@@ -789,6 +795,7 @@ function vPreise() {
   var seg = [["pakete", "Pakete"], ["kits", "Kits"], ["teile", "Teile"]].map(function (t) { return '<button data-act="ptab" data-p="' + t[0] + '" aria-pressed="' + (ST.ptab === t[0]) + '">' + t[1] + "</button>"; }).join("");
   var h = navbar("Preise") + '<div class="sect" style="margin-top:4px"><div class="seg">' + seg + "</div></div>";
   if (ST.ptab === "pakete") {
+    if (!ST.pkNeu) ST.pk = null; // nichts angefangen: immer den aktuellen Stand zeigen
     var P = ST.pk || (ST.pk = JSON.parse(JSON.stringify(ST.data.pakete || [])));
     h += '<div class="hint">Pauschalpreis für einen Abend mit dir und deiner Technik.</div>' + P.map(function (p, i) {
       return '<div class="sect"><div class="group"><div class="pad"><div class="row2"><input class="field" data-pk="' + i + '" data-k="name" value="' + esc(p.name) + '" placeholder="Name">' +
@@ -892,7 +899,7 @@ function vErstellen() {
       h += '<div class="sect"><label class="lbl">Zahlbar bis<input class="field" type="date" data-f="faellig" value="' + esc(D.faellig) + '"></label></div>' +
         '<div class="hint">Vorschlag: ' + (D.art === "Vermietung" ? ziel + " Tage, spätestens bei der Abholung." : D.zahlweise === "nachher" ? ziel + " Tage nach der Feier." : ziel + " Tage, spätestens 7 Tage vor der Feier.") + " Wenn ihr etwas anderes abgemacht habt, hier ändern.</div>" +
         (set().iban ? "" : '<div class="warn">Keine IBAN eingetragen. Der Kunde weiß sonst nicht, wohin er überweisen soll.</div>');
-    } else h += '<div class="sect"><label class="lbl">Erhalten am<input class="field" type="date" id="zdat" value="' + zahltag() + '"></label></div>';
+    } else h += '<div class="sect"><label class="lbl">Erhalten am<input class="field" type="date" id="zdat" value="' + esc(ST.zdat || zahltag()) + '"></label></div>';
   } else if (D.art === "Veranstaltung") {
     h += '<div class="sect"><div class="sect-h"><span>Wann wird bezahlt?</span></div><div class="group">' + [["std", ziel + " Tage nach der Rechnung, spätestens 7 Tage vor der Feier"], ["nachher", "Nach der Feier"], ["eigen", "Etwas anderes"]].map(function (o) {
       return '<button class="opt" data-act="zweise" data-z="' + o[0] + '">' + haken(D.zahlweise === o[0]) + '<span style="flex:1">' + o[1] + "</span></button>";
@@ -907,7 +914,7 @@ function menuErstellen(typ, test) {
   if (!D.von) return toast("Datum fehlt");
   if (D.bis && D.bis < D.von) return toast("\"Bis\" liegt vor dem ersten Tag");
   if (!positionen().length) return toast("Keine Leistungen");
-  ST.mk = { typ: typ, test: !!test }; ST.zart = D.von > today() || D.zahlweise === "nachher" ? "ueberweisung" : "bar";
+  ST.zdat = ""; ST.mk = { typ: typ, test: !!test }; ST.zart = D.von > today() || D.zahlweise === "nachher" ? "ueberweisung" : "bar";
   if (!D.zahlweise) D.zahlweise = "std";
   D.faellig = faelligStd(); ST.layer = "mk"; openLayer(vErstellen());
 }
@@ -916,7 +923,7 @@ function vZahlung(nr) {
   var opts = [["bar", "Bar erhalten"], ["erhalten", "Überweisung erhalten"]];
   return '<div class="nav" style="position:sticky;top:0"><div class="navrow"><button class="navbtn" data-act="close">Abbrechen</button><b>Zahlung erhalten</b><span style="width:70px"></span></div></div>' +
     '<div class="sect" style="margin-top:8px"><div class="group">' + opts.map(function (o) { return '<button class="opt" data-act="zart" data-z="' + o[0] + '">' + haken(ST.zart === o[0]) + o[1] + "</button>"; }).join("") + "</div></div>" +
-    '<div class="sect"><label class="lbl">Erhalten am<input class="field" type="date" id="zdat" value="' + today() + '"></label></div>' +
+    '<div class="sect"><label class="lbl">Erhalten am<input class="field" type="date" id="zdat" value="' + esc(ST.zdat || today()) + '"></label></div>' +
     '<div class="btnrow" style="grid-template-columns:1fr"><button class="btn" data-act="paidok" data-nr="' + esc(nr) + '" data-busy>Speichern</button></div>';
 }
 
@@ -1024,6 +1031,7 @@ function erstellen(m, zahlung) {
   if (typ === "Angebot" && D.zahlweise === "eigen" && !D.zahltext.trim()) return toast("Bitte schreiben, wann bezahlt wird");
   var offen = zahlung && zahlung.art === "ueberweisung";
   if (offen && !/^20\d\d-/.test(D.faellig)) return toast("Zahlbar bis fehlt");
+  if (offen && D.faellig < today()) return toast("\"Zahlbar bis\" liegt in der Vergangenheit");
   var entwurf = JSON.parse(JSON.stringify(D)); delete entwurf.uid; if (!offen) entwurf.faellig = "";
   var b = { typ: typ, art: D.art, kunde: D.kunde.trim(), anschrift: anschrift(), kontakt: D.kontakt, von: D.von, bis: D.bis > D.von ? D.bis : "",
     pos: pos, notiz: D.notiz, zahlung: zahlung || null, bezug: typ === "Rechnung" ? D.bezug : "", uid: D.uid + typ, entwurf: entwurf, faellig: entwurf.faellig };
@@ -1131,7 +1139,7 @@ document.addEventListener("click", function (ev) {
     case "ausgweg": if (confirm("Diese Ausgabe löschen?")) ausgSpeichern(true); break;
     case "steuercsv": herunterladen(new Blob([steuerCsv(steuerDaten(ST.jahr))], { type: "text/csv;charset=utf-8" }), "DaRo-VT-Steuer-" + ST.jahr + ".csv"); break;
     case "steuerpdf": pdfBereit().then(function () { herunterladen(steuerPdf(steuerDaten(ST.jahr)).output("blob"), "DaRo-VT-Steuer-" + ST.jahr + ".pdf"); }).catch(function (e) { toast(e.message); }); break;
-    case "paid": ST.layer = "paid"; ST.paidNr = d.nr; ST.zart = "bar"; openLayer(vZahlung(d.nr)); break;
+    case "paid": ST.zdat = ""; ST.layer = "paid"; ST.paidNr = d.nr; ST.zart = "bar"; openLayer(vZahlung(d.nr)); break;
     case "paidok":
       var pt = belegNr(d.nr), pd = document.getElementById("zdat").value || today();
       if (pt && pt.lokal) { testAendern(d.nr, function (x) { x.status = "bezahlt"; x.zahlung += " | " + (ST.zart === "bar" ? "bar" : "überwiesen") + " erhalten am " + de(pd); }); render(); ST.layer = "beleg"; openLayer(vBeleg(d.nr)); toast("Zahlung vermerkt"); break; }
@@ -1161,9 +1169,9 @@ document.addEventListener("click", function (ev) {
     case "kopie": belegLaden(belegNr(d.nr), false); break;
     case "vorschlag": if (confirm("Vorgeschlagene Preise übernehmen? Vorhandene Preise werden überschrieben.")) vorschlagUebernehmen(); break;
     case "ptab": ST.ptab = d.p; ST.q = ""; render(); break;
-    case "pkadd": ST.pk.push({ name: "", text: "", preis: "" }); render(); break;
-    case "pkrm": ST.pk.splice(Number(d.i), 1); render(); break;
-    case "pksave": aktion({ pakete: ST.pk.map(function (p) { return { name: p.name.trim(), text: p.text, preis: num(p.preis) }; }) }, "Pakete gespeichert").then(function () { ST.pk = null; render(); }).catch(function () {}); break;
+    case "pkadd": ST.pkNeu = true; ST.pk.push({ name: "", text: "", preis: "" }); render(); break;
+    case "pkrm": ST.pkNeu = true; ST.pk.splice(Number(d.i), 1); render(); break;
+    case "pksave": aktion({ pakete: ST.pk.map(function (p) { return { name: p.name.trim(), text: p.text, preis: num(p.preis) }; }) }, "Pakete gespeichert").then(function () { ST.pk = null; ST.pkNeu = false; render(); }).catch(function () {}); break;
     case "psave":
       var liste = [];
       Object.keys(PE).forEach(function (k) { var p = k.split("|"); liste.push({ typ: p[0], key: p[0] === "Teil" ? Number(p[1]) : p[1], preis: PE[k] === "" ? "" : num(PE[k]) }); });
@@ -1188,6 +1196,7 @@ document.addEventListener("click", function (ev) {
 
 document.addEventListener("input", function (ev) {
   var t = ev.target;
+  if (t.id === "zdat") { ST.zdat = t.value; return; }
   if (t.dataset.ag) { ST.ausg[t.dataset.ag] = t.value; return; }
   if (t.dataset.f) {
     D[t.dataset.f] = t.value;
@@ -1202,7 +1211,7 @@ document.addEventListener("input", function (ev) {
     return;
   }
   if (t.dataset.fr) { D.frei[Number(t.dataset.fr)][t.dataset.k] = t.value; saveDraft(); var s2 = document.getElementById("sum"); if (s2) s2.innerHTML = vSumme(); return; }
-  if (t.dataset.pk) { ST.pk[Number(t.dataset.pk)][t.dataset.k] = t.value; return; }
+  if (t.dataset.pk) { ST.pkNeu = true; ST.pk[Number(t.dataset.pk)][t.dataset.k] = t.value; return; }
   if (t.dataset.price) {
     t.dataset.keys.split(",").forEach(function (k) { PE[t.dataset.price + "|" + k] = t.value.trim(); });
     t.classList.toggle("empty", !t.value.trim());
